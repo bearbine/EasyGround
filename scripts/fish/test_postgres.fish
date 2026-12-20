@@ -15,6 +15,10 @@ if test -z "$PGPASSWORD"
     echo "Не удалось получить пароль для postgres из docker compose"
     exit 1
 end
+#получавем отдельный пароль прикладной роли и кодирование для URI
+set -l app_password (docker compose --env-file "$compose/.env" -f "$compose/compose.yml" config --environment | python3 -c 'import sys; from urllib.parse import quote; p = next((line.rstrip("\n").split("=", 1)[1] for line in sys.stdin if line.startswith("EASYGROUND_APP_PASSWORD=")), ""); sys.exit(1) if not p else print(quote(p, safe=""))')
+or exit 1
 
+set -lx TEST_APP_DATABASE_URL "postgres://easyground_app:$app_password@127.0.0.1:5432/easyground_test?sslmode=disable"
 #стартуем тесты с переданным арг
 go -C "$root/src/backend" test -v -count=1 ./internal/panel/storage/postgres $argv
