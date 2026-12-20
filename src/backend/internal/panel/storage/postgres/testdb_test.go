@@ -15,7 +15,15 @@ func testDatabaseURL(t *testing.T, envName string)string{
 	t.Helper()
 
 	databaseURL := os.Getenv(envName)
-	if databaseURL == ""{t.Skipf("нету переменной %s", envName)}
+	if databaseURL == ""{
+		//в CI или частисной настройке может быть ошибка отсутствия DSN
+		if  os.Getenv("CI")=="true" ||
+			os.Getenv("TEST_DATABASE_URL") != "" ||
+			os.Getenv("TEST_APP_DATABASE_URL") != ""{
+				t.Fatalf("нету %s", envName)
+		}
+		t.Skipf("нету %s", envName)
+	}
 	return databaseURL
 }
 
