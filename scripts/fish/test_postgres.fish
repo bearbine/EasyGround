@@ -2,8 +2,8 @@
 
 #определяем корень проекта относительно самого скрипта
 #чтобы постоянно не ебаться с путями
-set -l script_dir (patch dirname (status filename))
-set -l root (patch resolve "$script_dir/../..")
+set -l script_dir (path dirname (status filename))
+set -l root (path resolve "$script_dir/../..")
 set -l compose "$root/deploy/compose"
 
 #подключеине держим только под админом в тестовой базе
