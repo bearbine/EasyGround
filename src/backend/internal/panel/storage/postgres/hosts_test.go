@@ -15,11 +15,13 @@ func TestHostStoreList(t*testing.T){
 	ctx,cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 
 	var hostID string
-	err := pool.QueryRow(ctx, `
+	err := adminPool.QueryRow(ctx, `
 		INSERT INTO public.hosts (name)
 		VALUES ($1)
 		RETURNING id::text
@@ -30,10 +32,10 @@ func TestHostStoreList(t*testing.T){
 	defer func(){
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if _,err := pool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", hostID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", hostID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 	}()
 
-	store := NewHostStore(pool)
+	store := NewHostStore(appPool)
 	items,err := store.List(ctx,hosts.DefaultListLimit,0)
 	if err != nil {t.Fatalf("получение списка хостов: %v",err)}
 
@@ -57,18 +59,20 @@ func TestHostStoreCreate(t *testing.T){
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 
 	//создаем хост
-	store := NewHostStore(pool)
+	store := NewHostStore(appPool)
 	host,err := store.Create(ctx,"  integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 	//удаляем только запись созданную ТОЛЬКО ТУТ
 	defer func(){
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if _,err := pool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 	}()
 
 	//проверка что база заполнила ид и время создания + пробелы
@@ -78,7 +82,7 @@ func TestHostStoreCreate(t *testing.T){
 
 	//проверка что нейм засейвился в базе без пробела
 	var savedName string
-	err = pool.QueryRow(ctx,`
+	err = adminPool.QueryRow(ctx,`
 		SELECT name FROM public.hosts WHERE id = $1::uuid
 	`,host.ID).Scan(&savedName)
 	if err != nil {t.Fatalf("чтение созданного хоста: %v",err)}
@@ -89,19 +93,21 @@ func TestHostStoreGet(t *testing.T){
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 
 	//создаем хост
-	store := NewHostStore(pool)
-	host,err := store.Create(ctx,"integration-test-host")
+	store := NewHostStore(appPool)
+	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
 	defer func(){
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if _,err := pool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 	}()
 
 	//получаем созданный хост по его ID
@@ -114,7 +120,7 @@ func TestHostStoreGet(t *testing.T){
 
 	t.Run("not_found",func(t *testing.T){
 		//удаляем нашу запись чтобы проверить отсутствие хоста
-		_,err := pool.Exec(ctx,"DELETE FROM public.hosts WHERE id = $1::uuid",host.ID)
+		_,err := adminPool.Exec(ctx,"DELETE FROM public.hosts WHERE id = $1::uuid",host.ID)
 		if err != nil {t.Fatalf("удаление тестового хоста:%v",err)}
 
 		_,err = store.Get(ctx,host.ID)
@@ -130,19 +136,21 @@ func TestHostStoreRename(t *testing.T){
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 
 	//создаем хост
-	store := NewHostStore(pool)
-	host,err := store.Create(ctx,"integration-test-host")
+	store := NewHostStore(appPool)
+	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
 	defer func(){
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if _,err := pool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 	}()
 
 	//меняем название с удалением пробелов по краям
@@ -155,7 +163,7 @@ func TestHostStoreRename(t *testing.T){
 
 	//проверяем что новое название сохранилось в базе
 	var savedName string
-	err = pool.QueryRow(ctx,`
+	err = adminPool.QueryRow(ctx,`
 		SELECT name FROM public.hosts WHERE id = $1::uuid
 	`,host.ID).Scan(&savedName)
 	if err != nil {t.Fatalf("чтение переименованного хоста: %v",err)}
@@ -176,7 +184,7 @@ func TestHostStoreRename(t *testing.T){
 	if saved.Name != "renamed-host"{t.Fatalf("Name:получил %q, хотя %q",saved.Name,"renamed-host")}
 	t.Run("not_found",func(t *testing.T){
 		//удаляем нашу запись чтобы проверить отсутствие хоста
-		_,err := pool.Exec(ctx,"DELETE FROM public.hosts WHERE id = $1::uuid",host.ID)
+		_,err := adminPool.Exec(ctx,"DELETE FROM public.hosts WHERE id = $1::uuid",host.ID)
 		if err != nil {t.Fatalf("удаление тестового хоста:%v",err)}
 
 		_,err = store.Rename(ctx,host.ID,"other-name")
@@ -188,19 +196,21 @@ func TestHostStoreDelete(t *testing.T){
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 
 	//создаем хост
-	store := NewHostStore(pool)
-	host,err := store.Create(ctx,"integration-test-host")
+	store := NewHostStore(appPool)
+	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
 	defer func(){
 		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cleanupCancel()
-		if _,err := pool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.hosts WHERE id = $1::uuid", host.ID); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 	}()
 
 	t.Run("invalid_id",func(t *testing.T){
@@ -226,13 +236,15 @@ func TestHostStoreListPagination(t *testing.T){
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	//подключаемся к тестовой базе под админом
-	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//админ для подготовки и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
 	
 	//учитываем существующие записи чтобы не менять чужие данные
 	var existingCount int
 	var latestCreatedAt time.Time
-	err := pool.QueryRow(ctx,`
+	err := adminPool.QueryRow(ctx,`
 		SELECT count(*), COALESCE(max(created_at),now())
 		FROM public.hosts
 	`).Scan(&existingCount,&latestCreatedAt)
@@ -247,7 +259,7 @@ func TestHostStoreListPagination(t *testing.T){
 		defer cleanupCancel()
 
 		for _,id := range hostIDs{
-			if _,err := pool.Exec(cleanupCtx,"DELETE FROM public.hosts WHERE id = $1::uuid",id); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
+			if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.hosts WHERE id = $1::uuid",id); err != nil{t.Errorf("удаление тестового хоста:%v",err)}
 		}
 	}()
 	//размещаем три тестовых хоста после существующих записей
@@ -255,7 +267,7 @@ func TestHostStoreListPagination(t *testing.T){
 		createdAt := latestCreatedAt.Add(time.Duration(i+1)*time.Second)
 		var id string
 
-		err = pool.QueryRow(ctx,`
+		err = adminPool.QueryRow(ctx,`
 			INSERT INTO public.hosts (name,created_at)
 			VALUES ($1,$2)
 			RETURNING id::text
@@ -264,7 +276,7 @@ func TestHostStoreListPagination(t *testing.T){
 
 		hostIDs = append(hostIDs,id)
 	}
-	store := NewHostStore(pool)
+	store := NewHostStore(appPool)
 
 	//пропускаем старые записи и получаем первые два тестовых хоста
 	firstPage,err := store.List(ctx,2,existingCount)
