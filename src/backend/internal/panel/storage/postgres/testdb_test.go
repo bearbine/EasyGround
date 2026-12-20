@@ -28,6 +28,7 @@ func openTestDB(t*testing.T, ctx context.Context, envName, wantUser string)*pgxp
 	t.Cleanup(pool.Close)
 
 	//проверяем что работаем именно с тестовой базой
+	//я знаю что параноидально, но бывало что я проебывался на этом моменте и подключался к основной
 	var databaseName string
 	if err:= pool.QueryRow(ctx, "SELECT current_database()").Scan(&databaseName); err != nil {t.Fatalf("проверка имени базы: %v", err)}
 	if databaseName != "easyground_test"{t.Fatalf("для теста нужна easyground_test, а не %s", databaseName)}
