@@ -86,22 +86,12 @@ func TestHostStoreCreate(t *testing.T){
 }
 //проверяем получение одного хоста из PostgreSQL
 func TestHostStoreGet(t *testing.T){
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == ""{t.Skip("нету TEST_DATABASE_URL")}
-
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool,err := Open(ctx,databaseURL)
-	if err != nil {t.Fatalf("подключение к тестовой базе:%v",err)}
-	defer pool.Close()
-
-	//проверка ли мы реально в тестовой базе
-	//я знаю что параноидально, но бывало что я проебывался на этом моменте и подключался к основной
-	var databaseName string
-	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&databaseName); err != nil {t.Fatalf("проверка нейма базы: %v", err)}
-	if databaseName != "easyground_test"{t.Fatalf("для теста нужна easyground_test, а у нас %q",databaseName)}
-
+	//подключаемся к тестовой базе под админом
+	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	
 	//создаем хост
 	store := NewHostStore(pool)
 	host,err := store.Create(ctx,"integration-test-host")
