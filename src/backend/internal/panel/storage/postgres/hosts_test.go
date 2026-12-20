@@ -1,7 +1,7 @@
 package postgres
 
 import (
-	"os"
+	
 	"testing"
 	"context"
 	"time"
@@ -190,7 +190,7 @@ func TestHostStoreDelete(t *testing.T){
 
 	//подключаемся к тестовой базе под админом
 	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	
+
 	//создаем хост
 	store := NewHostStore(pool)
 	host,err := store.Create(ctx,"integration-test-host")
@@ -223,25 +223,16 @@ func TestHostStoreDelete(t *testing.T){
 }
 //проверяем постраничное получение хостов из PostgreSQL
 func TestHostStoreListPagination(t *testing.T){
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == ""{t.Skip("нету TEST_DATABASE_URL")}
-
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	pool,err := Open(ctx,databaseURL)
-	if err != nil {t.Fatalf("подключение к тестовой базе:%v",err)}
-	defer pool.Close()
-
-	//проверка ли мы реально в тестовой базе
-	//я знаю что параноидально, но бывало что я проебывался на этом моменте и подключался к основной
-	var databaseName string
-	if err := pool.QueryRow(ctx, "SELECT current_database()").Scan(&databaseName); err != nil {t.Fatalf("проверка нейма базы: %v", err)}
-	if databaseName != "easyground_test"{t.Fatalf("для теста нужна easyground_test, а у нас %q",databaseName)}
+	//подключаемся к тестовой базе под админом
+	pool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	
 	//учитываем существующие записи чтобы не менять чужие данные
 	var existingCount int
 	var latestCreatedAt time.Time
-	err = pool.QueryRow(ctx,`
+	err := pool.QueryRow(ctx,`
 		SELECT count(*), COALESCE(max(created_at),now())
 		FROM public.hosts
 	`).Scan(&existingCount,&latestCreatedAt)
