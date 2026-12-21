@@ -68,7 +68,7 @@ func FuzzNormalizeID(f *testing.F){
 		got,err := NormalizeID(input)
 		//отказ ТОЛЬКО с нашей ошибкой
 		if err != nil{
-			if !errors.Is(err,ErrInvalidID){t.Fatalf("при отказе получил %q,хотя пустую строку",got)}
+			if !errors.Is(err,ErrInvalidID){t.Fatalf("неожиданная ошибка: %v",err)}
 			if got != ""{t.Fatalf("при отказе %q,хотя пустую строку",got)}
 
 			return
