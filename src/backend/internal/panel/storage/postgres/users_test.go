@@ -2,13 +2,12 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
-	"errors"
 
-
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 //корректный по формату хеш для вставок в тестах
@@ -125,4 +124,45 @@ func TestUserStoreCreateRejectsInvalid(t *testing.T){
 			}
 		})
 	}
+}
+
+//проверяем получение учетки и хеша по имени для входа
+//имя на входе в другом регистре ищется по нормализованному
+func TestUserStoreGetCredentials(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	//админ для очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+
+	store := NewUserStore(appPool)
+	//готовим учетку уже проверенным Create
+	created,err := store.Create(ctx,"creds-test-user", testPasswordHash,users.RoleAdmin)
+	if err != nil{t.Fatalf("создание юзера: %v",err)}
+	//удаляем учетку созаднную в тесте
+	defer func(){
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cleanupCancel()
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.users WHERE id = $1::uuid", created.ID); err != nil{t.Errorf("удаление тестового юзера: %v",err)}
+	}()
+
+	//найденная учетка совпадает с созданной, хеш отдан отдельно тут
+	user,hash,err := store.GetCredentials(ctx,"CREDS-TEST-USER")
+	if err != nil{t.Fatalf("получение учетных данных: %v",err)}
+	if user.ID != created.ID{t.Fatalf("ID: получил %q, хотя %q",user.ID,created.ID)}
+	if user.Username != "creds-test-user"{t.Fatalf("имя получид %q, хотя creds-test-user",user.Username)}
+	if user.Role != users.RoleAdmin{t.Fatalf("роль получена %q, хотя admin",user.Role)}
+	if !user.CreatedAt.Equal(created.CreatedAt){t.Fatalf("время создания получено %v, хотя %v",user.CreatedAt, created.CreatedAt)}
+	if user.DisabledAt != nil{t.Fatal("учетка не должна быть заблоченой")}
+	if hash != testPasswordHash{t.Fatal("хеш пароля не совпал с сейвов")}
+
+	_,hash,err = store.GetCredentials(ctx,"missing-user")
+	if !errors.Is(err,users.ErrNotFound){t.Fatalf("мисс нейм получено %v, хотя ErrNotFound",err)}
+	if hash != ""{t.Fatalf("для мисс имени ретурнится непустой хеш")}
+
+	_,_,err = store.GetCredentials(ctx,":ad.min")
+	if !errors.Is(err,users.ErrInvalidUsername){t.Fatalf("мисс имя получено %v, хотя ErrInvalidUsername",err)}
+
 }

@@ -7,6 +7,7 @@ import(
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 
@@ -39,4 +40,24 @@ func (s *UserStore) Create(ctx context.Context, username string, passwordHash st
 	if err != nil {return users.User{},fmt.Errorf("создание юзера: %w",err)}
 
 	return user,nil
-}	
+}
+
+//ищем учетку по имени для входа
+//хеш отдаю отдельно(только для провреки пароля)
+func (s *UserStore) GetCredentials(ctx context.Context, username string)(users.User,string,error){
+	username,err := users.NormalizeUsername(username)
+	if err != nil {return users.User{},"",err}
+
+	var user users.User
+	var passwordHash string
+	err = s.pool.QueryRow(ctx,`
+		SELECT id::text, username, role, created_at, disabled_at, password_hash
+		FROM public.users
+		WHERE username = $1
+	`,username).Scan(&user.ID,&user.Username, &user.Role,&user.CreatedAt,&user.DisabledAt,&passwordHash)
+	//отсутствие учетки отделяем от ошибки базы
+	if errors.Is(err,pgx.ErrNoRows){return users.User{},"",users.ErrNotFound}
+	if err != nil {return users.User{},"",fmt.Errorf("получение учетных данных: %w",err)}
+
+	return user,passwordHash,nil
+}
