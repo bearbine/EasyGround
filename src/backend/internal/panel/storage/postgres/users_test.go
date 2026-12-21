@@ -1,9 +1,14 @@
 package postgres
 
-import(
+import (
 	"context"
 	"testing"
 	"time"
+	"errors"
+
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 
 //корректный по формату хеш для вставок в тестах
@@ -45,4 +50,79 @@ func TestUsersConstraints(t *testing.T){
 			insert("'dup-user'", testPasswordHash, "user"), "23505"},
 	}
 	for _,tc := range cases{t.Run(tc.name,func(t *testing.T){assertSQLState(t,ctx,appPool,tc.query,tc.code)})}
+}
+
+//проверяем создание юзера через сторедж под прикладной ролью
+//и что повтор имени ретурнит доменную ошибку а не рав 23505
+func TestUserStoreCreate(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	//админ для очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+
+	store := NewUserStore(appPool)
+	//заглавыные на входе
+	// сторедж ОБЯЗАН привести к нижнему регистру
+	user,err := store.Create(ctx,"Store-Test-User",testPasswordHash,users.RoleUser)
+	if err != nil{t.Fatalf("создание юзера: %v",err)}
+	//удаляем учетку созаднную в тесте
+	defer func(){
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cleanupCancel()
+		if _,err := adminPool.Exec(cleanupCtx, "DELETE FROM public.users WHERE id = $1::uuid", user.ID); err != nil{t.Errorf("удаление тестового юзера: %v",err)}
+	}()
+	
+	//активная учетка
+	if user.ID == ""{t.Fatal("ID созданного юзера не заполнен")}
+	if user.Username != "store-test-user"{t.Fatalf("имя: получил %q, ожидал store-test-user",user.Username)}
+	if user.Role != users.RoleUser{t.Fatalf("роль: получил %q, ожидал user",user.Role)}
+	if user.CreatedAt.IsZero(){t.Fatal("время создания юзера не заполнено")}
+	if user.DisabledAt != nil{t.Fatal("новая учетка не должна быть заблокирована")}
+
+	//то же имя в другом регистре будет уже дублем
+	_,err = store.Create(ctx,"STORE-TEST-USER",testPasswordHash,users.RoleUser)
+	if !errors.Is(err,users.ErrUsernameTaken){t.Fatalf("дубль имени: %v, хотя ErrUsernameTaken",err)}
+}
+//хранилище отклоняет плохие данные и не глотает ошибки
+//ни один случай не создаст строку
+func TestUserStoreCreateRejectsInvalid(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	//прикладная роль
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+
+	store := NewUserStore(appPool)
+
+	cases := []struct{
+		name string
+		username string
+		hash string
+		role users.Role
+		wantErr error //хочу ошибку
+		wantCode string //хочу код
+	}{
+		//имя с кропкой отсекаем на начале
+		{"invalid_username","ad.min",testPasswordHash,users.RoleUser,users.ErrInvalidUsername,""},
+		//роль в обход констант
+		{"invalid_role","reject-role",testPasswordHash,users.Role("root"),users.ErrInvalidRole,""},
+		//открытый пароль режет CHECK базы: ошибка обязана дойти до вызывающего
+		{"plaintext_hash","reject-hash","hunter2",users.RoleUser,nil,"23514"},
+	}
+	for _,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			user,err := store.Create(ctx,tc.username,tc.hash,tc.role)
+			if err == nil{t.Fatalf("ожидал ошибку а учетка создана: %q",user.ID)}
+			if user.ID != ""{t.Fatalf("при ошибке вернулся непустой юзер %q",user.ID)}
+			if tc.wantErr != nil && !errors.Is(err,tc.wantErr){t.Fatalf("получил %v, ожидал %v",err,tc.wantErr)}
+			//%w сохраняет исходную ошибку поэтому код виден сквозь
+			if tc.wantCode != ""{
+				pgErr,ok := errors.AsType[*pgconn.PgError](err)
+				if !ok || pgErr.Code != tc.wantCode{t.Fatalf("получил %v,ожидал SQLSTATE %s",err,tc.wantCode)}
+			}
+		})
+	}
 }

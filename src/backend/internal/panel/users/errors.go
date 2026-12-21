@@ -4,7 +4,7 @@ import(
 	"errors"
 )
 
-//имя для входа не пройшло проверку
-var ErrInvalidUsername = errors.New("некоректное имя пользователя")
-//роль не админ и не юзер
-var ErrInvalidRole = errors.New("некоректная роль юзера")
+var ErrInvalidUsername = errors.New("некоректное имя пользователя")//имя для входа не пройшло проверку
+var ErrInvalidRole = errors.New("некоректная роль юзера")//роль не админ и не юзер
+var ErrUsernameTaken = errors.New("имя юзера занято") // имя занято
+var ErrNotFound = errors.New("юзер не найден")// юзер с таким не найден
