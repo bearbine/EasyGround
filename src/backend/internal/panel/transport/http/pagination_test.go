@@ -141,3 +141,28 @@ func TestListHostsRejectsInvalidPagination(t *testing.T){
 		})
 	}
 }
+
+//на любом входе нормализация не паникует
+//фазз тесты, фоновые
+func FuzzParsePagination(f *testing.F){
+	//начальный корпус из табличных тестов
+	for _,seed := range []string{
+		"", "limit=10", "offset=20", "limit=2&offset=3", "limit=100", "limit=%31%30&offset=%32",
+		"limit=", "limit=0", "limit=-1", "limit=101", "offset=-1", "limit=abc",
+		"limit=10&limit=20", "offset=999999999999999999999999999999", "limit=%zz",
+	}{f.Add(seed)}
+
+	f.Fuzz(func(t *testing.T, rawQuery string){
+		limit,offset,err := parsePagination(rawQuery)
+		//отказ ТОЛЬКО с нашей ошибькой
+		if err != nil{
+			if !errors.Is(err,hosts.ErrInvalidPagination){t.Fatalf("неожиданная ошибка: %v",err)}
+			if limit != 0 || offset != 0{t.Fatalf("при отказе получил limit=%d offset=%d, хотя 0 0", limit,offset)}
+
+			return
+		}
+		//принятые только в наших лимитах
+		if limit < 1 || limit > hosts.MaxListLimit{t.Fatalf("limit %d вне 1-%d для %q", limit,hosts.MaxListLimit,rawQuery)}
+		if offset < 0{t.Fatalf("offset %d меньше 0 для %q", offset,rawQuery)}
+	})
+}
