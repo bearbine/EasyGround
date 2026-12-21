@@ -10,26 +10,36 @@ import(
     "github.com/jackc/pgx/v5/pgxpool"	
 )
 //======================================
-//проверка что операция запрещена прикладной роли
-func assertPermissionDenied(t *testing.T, ctx context.Context, pool *pgxpool.Pool, query string){
+//выполгняем запрос в отдельной транзакции и проверяем код ответа постгре
+//пустой код - запрос обязан пройти
+//транзакция в откат
+func assertSQLState(t *testing.T, ctx context.Context, pool *pgxpool.Pool, query string, code string){
 	t.Helper()
 
-	tx, err := pool.Begin(ctx)
+	tx,err := pool.Begin(ctx)
 	if err != nil{t.Fatalf("открытие транзакции: %v",err)}
-	//отказ изменения даже если операция НЕОЖИДАННО разрешена
+	//откат даже если запрос НЕОЖИДАННО ПРОШЕЛ
 	defer func(){
 		cleanupCtx, cancel := context.WithTimeout(context.Background(),5*time.Second)
 		defer cancel()
-		//роллбак гарантирует нам откат, даже если разрешено
-		if err := tx.Rollback(cleanupCtx);err != nil{t.Errorf("откат транзакции: %v",err)}
+		if err := tx.Rollback(cleanupCtx); err != nil {t.Errorf("откат транзакции: %v",err)}
 	}()
 
 	_,err = tx.Exec(ctx,query)
-	
-	pgErr,ok := errors.AsType[*pgconn.PgError](err)
-	if !ok || pgErr.Code != "42501" { // 42501 отказ в доступе если что
-		t.Fatalf("хотя ошибку 42501, у нас: %v",err)
+	//контрольный случай: запрос должен выполнится без оишбки
+	if code == ""{
+		if err != nil{t.Fatalf("запрос должен пройти, у нас: %v",err)}
+		return
 	}
+	pgErr,ok := errors.AsType[*pgconn.PgError](err)
+	if !ok || pgErr.Code != code{t.Fatalf("хотя ошибку %s, у нас %v",code,err)}
+}
+
+//проверка что операция денаед прикладной роли
+func assertPermissionDenied(t *testing.T, ctx context.Context, pool *pgxpool.Pool,query string){
+	t.Helper()
+	//42501
+	assertSQLState(t,ctx,pool,query,"42501")
 }
 
 //проверяем ограничение прав
@@ -79,6 +89,39 @@ func TestAppRolePermissions(t *testing.T){
 			//запрещаем массовую очистку таблицы через TRUNCATE
 			name:"truncate_table",
 			query:`TRUNCATE TABLE public.hosts`,
+		},
+		{
+			//запрещаем задавать ИД пользователя
+			name: "users_insert_id",
+			query: `INSERT INTO public.users (id, username, password_hash, role)
+					VALUES (gen_random_uuid(), 'perm-test', '$argon2id$x', 'user')`,
+		},
+		{
+			//запрещаем задавать время создания учетки
+			name: "users_insert_created_at",
+			query: `INSERT INTO public.users (username, password_hash, role, created_at)
+					VALUES ('perm-test', '$argon2id$x', 'user', now())`,
+		},
+		{
+			//запрещаем создавать сразу отключенную учетку в обход логики
+			name: "users_insert_disabled_at",
+			query: `INSERT INTO public.users (username, password_hash, role, disabled_at)
+					VALUES ('perm-test', '$argon2id$x', 'user', now())`,
+		},
+		{
+			//запрещаем повышать роль напрямую в базе
+			name: "users_update_role",
+			query: `UPDATE public.users SET role = 'admin' WHERE false`,
+		},
+		{
+			//запрещаем подменять хеш пароля
+			name: "users_update_password_hash",
+			query: `UPDATE public.users SET password_hash = '$argon2id$x' WHERE false`,
+		},
+		{
+			//запрещаем удалять учетки
+			name: "users_delete",
+			query: `DELETE FROM public.users WHERE false`,
 		},
 	}
 
