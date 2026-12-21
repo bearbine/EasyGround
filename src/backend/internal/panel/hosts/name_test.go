@@ -4,6 +4,8 @@ import (
 	"testing"
 	"strings"
 	"errors"
+	"unicode"
+	"unicode/utf8"
 )
 
 //=========================
@@ -76,4 +78,40 @@ func TestNormalizeNameAcceptsBoundaryLengths(t *testing.T){
 			if got != tt.input{t.Fatalf("Name:получил %q, хотя %q",got,tt.input)}
 		})
 	}
+}
+
+//на любом входе нормализация не паникует
+//фазз тесты, фоновые
+func FuzzNormalizeName(f *testing.F){
+	//начальный корпус из табличных тестов
+	for _,seed := range []string{
+		"сервер", "  test test ", "\tserver\n",
+		"", " \t\n ", strings.Repeat("я", 100), strings.Repeat("я", 101),
+		"сервер\x00", string([]byte{0xff}),
+		"a\nb", "ser\u200bver", "host\u202etxt.exe", "\ufeffserver", "a\u2028b",
+	}{f.Add(seed)}
+
+	f.Fuzz(func(t *testing.T,input string){
+		got,err := NormalizeName(input)
+		//отказ ТОЛЬКО с нашей ошибкой
+		if err != nil{
+			if !errors.Is(err,ErrInvalidName){t.Fatalf("неожиданная ошибка: %v",err)}
+			if got != ""{t.Fatalf("при отказе %q, хотя пустую строку",got)}
+
+			return
+		}
+		//все что принимается это UTF-8 1-100rune
+		if !utf8.ValidString(got){t.Fatalf("принят некорректный UTF-8: %q",got)}
+		if n := utf8.RuneCountInString(got); n<1 ||n>100 {t.Fatalf("длина %d рун вне 1-100: %q",n,got)}
+
+		//категории проверяем напрямую, без хелпера в name.go
+		for _,r := range got{
+			if unicode.In(r,unicode.Cc,unicode.Cf,unicode.Zl,unicode.Zp){t.Fatalf("принята запрещенна руна %U, в %q",r,got)}
+		}
+
+		if want := strings.TrimSpace(input); got != want {t.Fatalf("получил %q, хотя %q",got,want)}
+		
+		again,err := NormalizeName(got)
+		if err != nil || again != got {t.Fatalf("повторно получил %q, %v, хотя %q",again,err,got)}
+	})
 }
