@@ -68,15 +68,23 @@ jobs:
       - name: Static analysis
         run: go vet ./...
       
+      - name: Install analyzers
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
+
+      - name: Staticcheck
+        run: staticcheck ./...
+
+      - name: Security analysis
+        run: gosec ./...
+
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 
-      #падаем ток если наш код вызывает уязвимую функцию
       - name: Vulnerability check
         run: govulncheck ./...
 
-      #детектор гонок требует cgo и gcc
-      #ловит гонки только в выполненном тестами коде
       - name: Tests
         run: go test -race -v ./...
 
