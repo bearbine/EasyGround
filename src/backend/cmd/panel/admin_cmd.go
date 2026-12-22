@@ -2,6 +2,7 @@ package main
 
 import(
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 //печатаем ошибку для тела и возвращаем код выхода 1
@@ -29,8 +31,17 @@ func runCreateAdmin(args []string) int{
 	cfg,err := config.Load()
 	if err != nil{return fail(err)}
 
-	password,err := readNewPassword(readTerminalPassword)
-	if err != nil{return fail(err)}
+	breaches := auth.NewBreachChecker()
+	check := func(password string) error{return checkBreached(context.Background(),breaches,password,os.Stderr)}
+	
+	var password string
+	for{
+		password,err = readNewPassword(readTerminalPassword,check)
+		if err == nil{break}
+		fail(err)
+		badPassword := errors.Is(err,auth.ErrInvalidPassword) || errors.Is(err,errBreachedPassword) || errors.Is(err,errPasswordMismatch)
+		if !badPassword{return 1}
+	}
 
 	ctx,cancel := context.WithTimeout(context.Background(),30*time.Second)
 	defer cancel()
