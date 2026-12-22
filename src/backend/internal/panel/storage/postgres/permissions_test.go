@@ -123,6 +123,27 @@ func TestAppRolePermissions(t *testing.T){
 			name: "users_delete",
 			query: `DELETE FROM public.users WHERE false`,
 		},
+		{
+			//запрещаем задавать время записи: иначе запись можно сделать задним числом
+			name: "audit_insert_created_at",
+			query: `INSERT INTO public.audit_log (event, success, addr, created_at)
+					VALUES ('login', false, '192.168.1.50', now())`,
+		},
+		{
+			//запрещаем менять записи журнала
+			name: "audit_update",
+			query: `UPDATE public.audit_log SET success = true WHERE false`,
+		},
+		{
+			//запрещаем удалять записи журнала
+			name: "audit_delete",
+			query: `DELETE FROM public.audit_log WHERE false`,
+		},
+		{
+			//запрещаем очищать журнал целиком
+			name: "audit_truncate",
+			query: `TRUNCATE TABLE public.audit_log`,
+		},
 	}
 
 	for _, tc := range cases{
