@@ -5,6 +5,7 @@ import(
 	"errors"
 	"testing"
 	"time"
+	"testing/synctest"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
@@ -80,4 +81,28 @@ func TestLoginCheckStoreFailure(t *testing.T){
 	if err != nil{t.Fatalf("создание проверки %v",err)}
 	_,err = checker.Check(t.Context(),"admin","passpasspass")
 	if !errors.Is(err,storeErr){t.Fatalf("ошибка: %v, хотя %v",err,storeErr)}
+}
+
+//пароли ппроверяем по 2 сразу, остальные ждут до 5сек
+func TestLoginCheckQueue(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hash,err := HashPassword("passpasspass")
+		if err != nil{t.Fatalf("хеш: %v",err)}
+		checker,err := NewLoginChecker(fakeCredentials{user:users.User{Username:"admin"},hash:hash})
+		if err != nil{t.Fatalf("создание проверки: %v",err)}
+
+		for range 2{checker.slots <- struct{}{}}
+		start := time.Now()
+		_,err = checker.Check(t.Context(),"admin","passpasspass")
+		if !errors.Is(err,ErrLoginBusy){t.Fatalf("мест нет: получил %v, хотя %v",err,ErrLoginBusy)}
+		if waited := time.Since(start); waited != 5*time.Second{t.Fatalf("ждал %v, ожидал 5с",waited)}
+
+		//через сек одно будет фри и тот кто ждет зайдет
+		go func(){
+			time.Sleep(time.Second)
+			<-checker.slots
+		}()
+		if _,err := checker.Check(t.Context(),"admin","passpasspass"); err != nil{t.Fatalf("место освободилось: %v",err)}
+		if len(checker.slots) != 1{t.Fatalf("занято мест: %d, хотя 1",len(checker.slots))}
+	})
 }
