@@ -1,0 +1,83 @@
+package auth
+
+import(
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+)
+
+//вместо базы тут будет сторедж в учеткой
+type fakeCredentials struct{
+	user users.User
+	hash string
+	err error
+}
+
+//гетит учетку только по имени(как реальная)
+func(f fakeCredentials) GetCredentials(_ context.Context, username string)(users.User,string,error){
+	if f.err != nil{return users.User{},"",f.err}
+	if username != f.user.Username{return users.User{},"",users.ErrNotFound}
+	return f.user,f.hash,nil
+}
+//=================================
+//пускаю учетку с паролем 
+func TestLoginCheck(t *testing.T){
+	hash,err := HashPassword("passpasspass")
+	if err != nil{t.Fatalf("хеш: %v",err)}
+	disabledAt := time.Now()
+
+	tests := []struct{
+		name string
+		username string
+		password string
+		disabledAt *time.Time
+		err error
+	}{
+		//верный вход
+		{"correct","admin","passpasspass",nil,nil},
+		//неверный пароль
+		{"wrong_password","admin","wrong-password-1",nil,ErrInvalidLogin},
+		//такого имени нет: ответ тот же, что при неверном пароле
+		{"unknown_user","nobody","passpasspass",nil,ErrInvalidLogin},
+		//учетка отключена: верный пароль не помогает
+		{"disabled","admin","passpasspass",&disabledAt,ErrInvalidLogin},
+		//пустой пароль подходит к запасному хешу, но имени все равно нет
+		{"unknown_empty_password","nobody","",nil,ErrInvalidLogin},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name, func(t *testing.T){
+			store := fakeCredentials{user:users.User{ID:"1",Username:"admin",DisabledAt:tt.disabledAt},hash:hash}
+			checker,err := NewLoginChecker(store)
+			if err != nil{t.Fatalf("создание проверки: %v",err)}
+			
+			user,err := checker.Check(t.Context(),tt.username,tt.password)
+			if !errors.Is(err,tt.err){t.Fatalf("ошибка: получил %v, хотя %v",err,tt.err)}
+			if tt.err != nil && user != (users.User{}){t.Fatalf("при отказе вернулась учетка %+v",user)}
+			if tt.err == nil && user.Username != "admin"{t.Fatalf("имя: %q, хотя admin",user.Username)}
+		})
+	}
+}
+
+//для анкновн имени пароль проверяем
+//а запасной хеш спецом портим, что бы в конце концов дать что проверка была
+func TestLoginCheckUsesDummyHash(t *testing.T){
+	for _,storeErr := range []error{users.ErrNotFound,users.ErrInvalidUsername}{
+		checker,err := NewLoginChecker(fakeCredentials{err:storeErr})
+		if err != nil{t.Fatalf("создание проверки: %v",err)}
+		checker.dummyHash = "broken"
+		_,err = checker.Check(t.Context(),"nobody","passpasspass")
+		if !errors.Is(err,ErrInvalidHash){t.Fatalf("%v: получил %v, хотя %v",storeErr,err,ErrInvalidHash)}
+	}
+}
+
+//упавшая база это не "неверный пароль"
+func TestLoginCheckStoreFailure(t *testing.T){
+	storeErr := errors.New("база недоступна")
+	checker,err := NewLoginChecker(fakeCredentials{err:storeErr})
+	if err != nil{t.Fatalf("создание проверки %v",err)}
+	_,err = checker.Check(t.Context(),"admin","passpasspass")
+	if !errors.Is(err,storeErr){t.Fatalf("ошибка: %v, хотя %v",err,storeErr)}
+}
