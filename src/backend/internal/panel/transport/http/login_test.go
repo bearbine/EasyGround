@@ -148,4 +148,27 @@ func TestLoginClientGone(t *testing.T){
 	
 	handler.ServeHTTP(httptest.NewRecorder(),r)
 	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
-}	
+}
+
+//один комп = один ип
+func TestClientAddr(t *testing.T){
+	tests := []struct{
+		name string
+		remote string
+		want string
+	}{
+		//порт меняется при каждом подключении, его отбрасываем
+		{"ipv4","192.0.2.10:50000","192.0.2.10"},
+		//тот же ipv4, записанный как ipv6
+		{"ipv4_in_ipv6","[::ffff:192.0.2.10]:50000","192.0.2.10"},
+		//после % идет имя сетевой карты сервера, к клиенту оно не относится
+		{"ipv6_zone","[fe80::1%eth0]:50000","fe80::1"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			got,err := clientAddr(&http.Request{RemoteAddr:tt.remote})
+			if err != nil{t.Fatalf("ошибка: %v",err)}
+			if got.String() != tt.want{t.Fatalf("адрес: %s, хотя %s",got,tt.want)}
+		})
+	}
+}
