@@ -1,0 +1,79 @@
+package httptransport
+
+import(
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"time"
+	"errors"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+)
+
+//проверяем имя и пароль
+//auth.LoginChecker () в тестах это фейк
+type LoginChecker interface{Check(ctx context.Context,username string,password string)(users.User,error)}
+
+//пишет трай входа в аудит
+//postgres.AuditStore
+type LoginJournal interface{AddLogin(ctx context.Context,username string, addr netip.Addr,success bool) error}
+
+//что присылает клиент
+type loginRequest struct{
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+//респонс тру входа
+type loginResponse struct{
+	Username string `json:"username"`
+	Role users.Role `json:"role"`
+}
+
+//================================================================
+//адрес клиента без порта
+func clientAddr(r *http.Request)(netip.Addr,error){
+	addrPort,err := netip.ParseAddrPort(r.RemoteAddr)
+	if err != nil{return netip.Addr{},err}
+
+	//::ffff:192.0.2.10 перевожу в 192.0.2.10, имя сетки откидываю
+	return addrPort.Addr().Unmap().WithZone(""),nil
+}
+
+//вход по имени и паролю
+//без записи в аудит не пропускаю вообще
+func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter, r *http.Request){
+		var request loginRequest
+		if !readJSON(w,r,&request){return}
+
+		fail := func(step string,err error){
+			logger.Error(step,"error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось войти",http.StatusInternalServerError)
+		}
+			addr,err := clientAddr(r)
+			if err != nil{fail("адрес клиента",err);return}
+
+			ctx,cancel := context.WithTimeout(r.Context(),10*time.Second)
+			defer cancel()
+
+			user,err := checker.Check(ctx,request.Username,request.Password)
+			if errors.Is(err,auth.ErrLoginBusy){
+				http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)
+				return
+			}
+			success := err == nil
+			if !success && !errors.Is(err,auth.ErrInvalidLogin){fail("проверка входа",err); return}
+			if err := journal.AddLogin(ctx,request.Username,addr,success); err != nil{fail("запись в аудит",err);return}
+			if !success{http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
+
+			body,err := json.Marshal(loginResponse{Username:user.Username,Role:user.Role})
+			if err != nil{fail("подготовка ответа",err);return}
+			w.Header().Set("Content-Type","application/json")
+			if _,err := w.Write(body); err != nil{logger.Error("отправка ответа","error",err,"request_id",RequestID(r.Context()))}
+		
+	}
+}

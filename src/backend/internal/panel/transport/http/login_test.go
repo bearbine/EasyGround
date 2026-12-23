@@ -1,0 +1,101 @@
+package httptransport
+
+import(
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+	"errors"
+	"slices"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+)
+
+//вместо трушной проверки пароля ответ будет тем что дал тест
+type fakeLoginChecker struct{
+	user users.User
+	err error
+}
+//ретурнит заготовленный ответ без чека пароля
+func(c fakeLoginChecker) Check(ctx context.Context,username string, password string)(users.User,error){return c.user,c.err}
+//один рекорд для отправлив в аудит
+type loginRecord struct{
+	username string
+	addr string
+	success bool
+}
+//вместо аудита, складываем в память
+type fakeLoginJournal struct{
+	records []loginRecord
+	err error
+}
+//ретурним запись в аудите для свера
+func(j *fakeLoginJournal) AddLogin(ctx context.Context,username string,addr netip.Addr, success bool) error{
+	j.records = append(j.records,loginRecord{username,addr.String(),success})
+	return j.err
+}
+
+//=============================
+//отправляем запрос на вход единого ип
+func sendLogin(handler http.Handler) *httptest.ResponseRecorder{
+	r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
+	r.RemoteAddr = "192.0.2.10:50000"
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w,r)
+
+	return w
+}
+
+//тру вход: 200, имя и роль в боди + аудит
+func TestLoginSuccess(t *testing.T){
+	checker := fakeLoginChecker{user:users.User{Username:"admin",Role:users.RoleAdmin}}
+	journal := &fakeLoginJournal{}
+	handler := login(checker,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+
+	w := sendLogin(handler)
+	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusOK)}
+	//сравниваем ответ целиком, чтобы лишнее поле не проскочило
+	want := `{"username":"admin","role":"admin"}`
+
+	if got := w.Body.String(); got != want{t.Fatalf("ответ: %s, хотя %s",got,want)}
+	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
+	
+	record := loginRecord{"Admin","192.0.2.10",true}
+	if journal.records[0] != record{t.Fatalf("аудит: %+v, хотя %+v",journal.records[0],record)}
+}
+
+//отказ какой статус и текст видит клиент и что попадет в аудит
+func TestLoginFailure(t *testing.T){
+	tests := []struct{
+		name string
+		checkErr error
+		journalErr error
+		status int
+		body string
+		records []loginRecord
+	}{
+		//имя или пароль не подошли: отказ остается в аудите
+		{"invalid",auth.ErrInvalidLogin,nil,http.StatusUnauthorized,"неверное имя или пароль\n",[]loginRecord{{"Admin","192.0.2.10",false}}},
+		//до проверки пароля не дошло: в аудит писать нечего
+		{"busy",auth.ErrLoginBusy,nil,http.StatusServiceUnavailable,"слишком много входов сразу, попробуйте позже\n",nil},
+		//сбой базы: причина наружу не выходит
+		{"store_error",errors.New("секрет базы"),nil,http.StatusInternalServerError,"не удалось войти\n",nil},
+		//пароль верный, но аудит не записался: не пускаем
+		{"journal_error",nil,errors.New("секрет журнала"),http.StatusInternalServerError,"не удалось войти\n",[]loginRecord{{"Admin","192.0.2.10",true}}},
+	}
+
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			checker := fakeLoginChecker{err:tt.checkErr}
+			journal := &fakeLoginJournal{err:tt.journalErr}
+			w := sendLogin(login(checker,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
+			if !slices.Equal(journal.records,tt.records){t.Fatalf("аудит: %+v, хотя %+v",journal.records,tt.records)}
+		})
+	}
+}
