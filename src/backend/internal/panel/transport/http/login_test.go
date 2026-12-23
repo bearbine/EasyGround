@@ -1,15 +1,16 @@
 package httptransport
 
-import(
+import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
-	"errors"
-	"slices"
+	"testing/synctest"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -96,6 +97,42 @@ func TestLoginFailure(t *testing.T){
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 			if !slices.Equal(journal.records,tt.records){t.Fatalf("аудит: %+v, хотя %+v",journal.records,tt.records)}
+		})
+	}
+}
+
+//отказная попытка в вводе пароля с одного ип
+func TestLoginThrottle(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		journal := &fakeLoginJournal{}
+		handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+
+		for i:=range 5{
+			if w:= sendLogin(handler); w.Code != http.StatusUnauthorized{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,http.StatusUnauthorized)}
+		}
+		w := sendLogin(handler)
+		if w.Code != http.StatusTooManyRequests{t.Fatalf("статус: %d,хотя %d",w.Code,http.StatusTooManyRequests)}
+		if got := w.Header().Get("Retry-After"); got != "60"{t.Fatalf("Retry-After: %q, хотя 60",got)}
+		if len(journal.records) != 5{t.Fatalf("записей в аудите: %d, хотя 5",len(journal.records))}
+	})
+}
+
+//удачный вход и занятая очередь не потратят попытку
+func TestLoginReturnsAttempt(t *testing.T){
+	tests := []struct{
+		name string
+		err error
+		status int
+	}{
+		//вошгел с верным паролем
+		{"success",nil,http.StatusOK},
+		//пароль не проверил клиент не виноват
+		{"busy",auth.ErrLoginBusy,http.StatusServiceUnavailable},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			handler := login(fakeLoginChecker{err:tt.err},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+			for i := range 10{if w:= sendLogin(handler); w.Code != tt.status{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,tt.status)}}
 		})
 	}
 }

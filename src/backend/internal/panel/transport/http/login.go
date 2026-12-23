@@ -8,6 +8,8 @@ import(
 	"net/netip"
 	"time"
 	"errors"
+	"math"
+	"strconv"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -56,12 +58,20 @@ func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,
 		}
 			addr,err := clientAddr(r)
 			if err != nil{fail("адрес клиента",err);return}
+			if wait := limiter.Try(addr.String()); wait>0{
+				logger.Warn("вход отложен","addr",addr,"wait",wait,"request_id",RequestID(r.Context()))
+				w.Header().Set("Retry-After",strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+				http.Error(w,"слишком много попыток, попробуйте позже",http.StatusTooManyRequests)
+
+				return
+			}
 
 			ctx,cancel := context.WithTimeout(r.Context(),10*time.Second)
 			defer cancel()
 
 			user,err := checker.Check(ctx,request.Username,request.Password)
 			if errors.Is(err,auth.ErrLoginBusy){
+				limiter.Success(addr.String())
 				http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)
 				return
 			}
@@ -69,6 +79,7 @@ func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,
 			if !success && !errors.Is(err,auth.ErrInvalidLogin){fail("проверка входа",err); return}
 			if err := journal.AddLogin(ctx,request.Username,addr,success); err != nil{fail("запись в аудит",err);return}
 			if !success{http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
+			limiter.Success(addr.String())
 
 			body,err := json.Marshal(loginResponse{Username:user.Username,Role:user.Role})
 			if err != nil{fail("подготовка ответа",err);return}
