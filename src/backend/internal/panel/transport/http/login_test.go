@@ -36,6 +36,7 @@ type fakeLoginJournal struct{
 }
 //ретурним запись в аудите для свера
 func(j *fakeLoginJournal) AddLogin(ctx context.Context,username string,addr netip.Addr, success bool) error{
+	if err := ctx.Err(); err != nil{return err}//с отменой запроса база ниче не будет записывать
 	j.records = append(j.records,loginRecord{username,addr.String(),success})
 	return j.err
 }
@@ -136,3 +137,15 @@ func TestLoginReturnsAttempt(t *testing.T){
 		})
 	}
 }
+
+//если клиент отключен во время вейта ответа то добавляем его в аудит
+func TestLoginClientGone(t *testing.T){
+	journal := &fakeLoginJournal{}
+	handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	ctx,cancel := context.WithCancel((t.Context()))
+	cancel()
+	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
+	
+	handler.ServeHTTP(httptest.NewRecorder(),r)
+	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
+}	

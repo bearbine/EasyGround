@@ -77,7 +77,10 @@ func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,
 			}
 			success := err == nil
 			if !success && !errors.Is(err,auth.ErrInvalidLogin){fail("проверка входа",err); return}
-			if err := journal.AddLogin(ctx,request.Username,addr,success); err != nil{fail("запись в аудит",err);return}
+			
+			auditCtx,cancelAudit := context.WithTimeout(context.WithoutCancel(r.Context()),3*time.Second)
+			defer cancelAudit()
+			if err := journal.AddLogin(auditCtx,request.Username,addr,success); err != nil{fail("запись в аудит",err);return}
 			if !success{http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
 			limiter.Success(addr.String())
 
