@@ -144,6 +144,37 @@ func TestAppRolePermissions(t *testing.T){
 			name: "audit_truncate",
 			query: `TRUNCATE TABLE public.audit_log`,
 		},
+		{
+			//запрещаем задавать время входа: сессию можно было бы сделать задним числом
+			name: "sessions_insert_created_at",
+			query: `INSERT INTO public.sessions (user_id, expires_at, created_at)
+					VALUES (gen_random_uuid(), now(), now())`,
+		},
+		{
+			//запрещаем отдать сессию другому пользователю
+			name: "sessions_update_user_id",
+			query: `UPDATE public.sessions SET user_id = gen_random_uuid() WHERE false`,
+		},
+		{
+			//запрещаем продлевать общий срок сессии
+			name: "sessions_update_expires_at",
+			query: `UPDATE public.sessions SET expires_at = now() WHERE false`,
+		},
+		{
+			//запрещаем подменять хеш токена
+			name: "tokens_update_hash",
+			query: `UPDATE public.session_tokens SET hash = '' WHERE false`,
+		},
+		{
+			//запрещаем продлевать срок токена
+			name: "tokens_update_expires_at",
+			query: `UPDATE public.session_tokens SET expires_at = now() WHERE false`,
+		},
+		{
+			//запрещаем удалять токены: без старых не заметить повтор
+			name: "tokens_delete",
+			query: `DELETE FROM public.session_tokens WHERE false`,
+		},
 	}
 
 	for _, tc := range cases{
