@@ -172,3 +172,32 @@ func TestClientAddr(t *testing.T){
 		})
 	}
 }
+
+//вход доступен по своему ип и принимает только дЖСОНЫ
+func TestLoginRoute(t *testing.T){
+	tests := []struct{
+		name string
+		contentType string
+		status int
+	}{
+		//обычный запрос доходит до обработчика входа
+		{"json","application/json",http.StatusOK},
+		//форма с чужого сайта может прислать только такой тип, ее не пускаем
+		{"form","text/plain",http.StatusUnsupportedMediaType},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			handler := NewHandler(Deps{
+				Logger:slog.New(slog.DiscardHandler),
+				Hosts:emptyHostStore{},
+				LoginChecker:fakeLoginChecker{},
+				LoginJournal:&fakeLoginJournal{},
+			})
+			r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
+			r.Header.Set("Content-Type",tt.contentType)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w,r)
+			if w.Code != tt.status{t.Fatalf("статус: %d,хотя %d",w.Code,tt.status)}
+		})
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
@@ -22,7 +23,15 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	logger.Info("Покдлючение к PostgreSQL УСТАНОВЛЕНО")
 	
 	hostStore := postgres.NewHostStore(pool) //хранилище юзает открытый общий пул
-	handler := httptransport.NewHandler(httptransport.Deps{Logger:logger,Hosts:hostStore}) // передаем зависимости обработчикам и собираем сервер
+	loginChecker,err := auth.NewLoginChecker(postgres.NewUserStore(pool))
+	if err != nil{return fmt.Errorf("проверка входа: %w",err)}
+
+	handler := httptransport.NewHandler(httptransport.Deps{
+		Logger:logger,
+		Hosts:hostStore,
+		LoginChecker:loginChecker,
+		LoginJournal:postgres.NewAuditStore(pool),
+	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 
 	//канал дает нам результат

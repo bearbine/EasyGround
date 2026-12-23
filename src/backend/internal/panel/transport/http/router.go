@@ -3,11 +3,15 @@ package httptransport
 import (
 	"net/http"
 	"log/slog"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 type Deps struct{
-	Logger *slog.Logger
-	Hosts HostStore
+	Logger *slog.Logger//лог панели
+	Hosts HostStore//сторедж хостов
+	LoginChecker LoginChecker//проверка имени и пароля
+	LoginJournal LoginJournal//аудит входов
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
@@ -24,6 +28,9 @@ func NewHandler(deps Deps) http.Handler{
 	mux.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))
 	//удаление записи хоста
 	mux.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))
+	//вход и тормоз один на всю панель
+	mux.HandleFunc("POST /api/login", requireJSON(login(deps.LoginChecker,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))
+
 	//оборачивание всех маршрутов
 	return requestLogging(deps.Logger,mux)
 }
