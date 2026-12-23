@@ -28,7 +28,7 @@ func (emptyHostStore) Delete(ctx context.Context,id string)error{panic("неож
 func TestRoutes(t *testing.T){
 	//в тестах маршрутов отбрасываем логи что бы не засорять вывод
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger, emptyHostStore{})
+	handler := NewHandler(Deps{Logger:logger,Hosts:emptyHostStore{}})
 
 	//каждый елемент описывает отдельную проверку
 	tests := []struct {

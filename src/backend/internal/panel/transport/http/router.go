@@ -5,21 +5,25 @@ import (
 	"log/slog"
 )
 
+type Deps struct{
+	Logger *slog.Logger
+	Hosts HostStore
+}
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
-func NewHandler(logger *slog.Logger, store HostStore) http.Handler{
+func NewHandler(deps Deps) http.Handler{
 	mux := http.NewServeMux() 
 	// направляем запрос в обработчик
 	mux.HandleFunc("GET /healthz", health)
-	mux.HandleFunc("GET /api/hosts", listHosts(store,logger))
+	mux.HandleFunc("GET /api/hosts", listHosts(deps.Hosts,deps.Logger))
 	//создание хоста
-	mux.HandleFunc("POST /api/hosts",requireJSON(createHost(store,logger)))
+	mux.HandleFunc("POST /api/hosts",requireJSON(createHost(deps.Hosts,deps.Logger)))
 	//получение хоста
-	mux.HandleFunc("GET /api/hosts/{id}",getHost(store,logger))
+	mux.HandleFunc("GET /api/hosts/{id}",getHost(deps.Hosts,deps.Logger))
 	//переименование хоста
-	mux.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(store,logger)))
+	mux.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))
 	//удаление записи хоста
-	mux.HandleFunc("DELETE /api/hosts/{id}",deleteHost(store,logger))
+	mux.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))
 	//оборачивание всех маршрутов
-	return requestLogging(logger,mux)
+	return requestLogging(deps.Logger,mux)
 }

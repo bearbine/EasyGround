@@ -55,7 +55,7 @@ func (s hostStoreStub) Delete(ctx context.Context,id string)error{
 //проверяем ответ API, когда список хостов пуст
 func TestListHostsEmpty(t *testing.T){
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,emptyHostStore{})
+	handler := NewHandler(Deps{Logger:logger,Hosts:emptyHostStore{}})
 
 	//создаем запрос и записываем ответ в память
 	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
@@ -82,7 +82,7 @@ func TestListHostsWithData(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 	r := httptest.NewRequest(http.MethodGet, "/api/hosts",nil)
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w,r)
@@ -112,7 +112,7 @@ func TestListHostsStorageError(t *testing.T){
 	storeErr := errors.New("внутрення ошибка подключение к PostgreSQL")
 	store := hostStoreStub{err:storeErr,}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
 	w := httptest.NewRecorder()
@@ -147,7 +147,7 @@ func TestCreateHost(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем название в теле пост запроса
 	r := httptest.NewRequest(http.MethodPost,"/api/hosts",strings.NewReader(`{"name":"test-host"}`))
@@ -192,7 +192,7 @@ func TestCreateHostInvalidJSON(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//передаем тело запроса из текущего случая 
 			r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(tt.body))
@@ -224,7 +224,7 @@ func TestCreateHostTooLarge(t *testing.T){
 				},
 			}
 						logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//передаем тело запроса из текущего случая
 			r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(tt.body))
@@ -247,7 +247,7 @@ func TestCreateHostInvalidName(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем пустое название в теле пост запроса
 	r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(`{"name":""}`))
@@ -269,7 +269,7 @@ func TestCreateHostStorageError(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем название в теле пост запроса
 	r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(`{"name":"test-host"}`))
@@ -301,7 +301,7 @@ func TestGetHost(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем ID хоста в адресе запроса
 	r := httptest.NewRequest(http.MethodGet,"/api/hosts/"+want.ID,nil)
@@ -348,7 +348,7 @@ func TestGetHostErrors(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//передаем ID из текущего случая
 			r := httptest.NewRequest(http.MethodGet,"/api/hosts/"+tt.id,nil)
@@ -380,7 +380,7 @@ func TestRenameHost(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем ID в адресе и новое название в теле запроса
 	r := httptest.NewRequest(http.MethodPatch,"/api/hosts/"+want.ID,strings.NewReader(`{"name":"renamed-host"}`))
@@ -429,7 +429,7 @@ func TestRenameHostErrors(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//хранилище возвращает ошибку из текущего случая
 			r := httptest.NewRequest(http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",strings.NewReader(`{"name":"renamed-host"}`))
@@ -467,7 +467,7 @@ func TestRenameHostInvalidBody(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//передаем тело запроса из текущего случая
 			r := httptest.NewRequest(http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",strings.NewReader(tt.body))
@@ -493,7 +493,7 @@ func TestDeleteHost(t *testing.T){
 		},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := NewHandler(logger,store)
+	handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 	//передаем ID хоста в адресе запроса
 	r := httptest.NewRequest(http.MethodDelete,"/api/hosts/"+id,nil)
@@ -528,7 +528,7 @@ func TestDeleteHostErrors(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,store)
+			handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 			//хранилище возвращает ошибку из текущего случая
 			r := httptest.NewRequest(http.MethodDelete,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",nil)

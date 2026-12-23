@@ -64,7 +64,7 @@ func TestHostRoutesRequireJSON(t *testing.T){
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(logger,emptyHostStore{})
+			handler := NewHandler(Deps{Logger:logger,Hosts:emptyHostStore{}})
 
 			//JSON правильный, отклонить запрос должен именно заголовок
 			r := httptest.NewRequest(tt.method,tt.path,strings.NewReader(`{"name":"test-host"}`))
@@ -102,7 +102,7 @@ func TestHostRoutesStrictJSON(t *testing.T){
 					},
 				}
 				logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-				handler := NewHandler(logger,store)
+				handler := NewHandler(Deps{Logger:logger,Hosts:store})
 
 				path := "/api/hosts"
 				if method == http.MethodPatch{path += "/550e8400-e29b-41d4-a716-446655440000"}

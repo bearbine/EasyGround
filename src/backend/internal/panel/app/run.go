@@ -22,7 +22,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	logger.Info("Покдлючение к PostgreSQL УСТАНОВЛЕНО")
 	
 	hostStore := postgres.NewHostStore(pool) //хранилище юзает открытый общий пул
-	handler := httptransport.NewHandler(logger, hostStore) // передаем зависимости обработчикам и собираем сервер
+	handler := httptransport.NewHandler(httptransport.Deps{Logger:logger,Hosts:hostStore}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 
 	//канал дает нам результат
