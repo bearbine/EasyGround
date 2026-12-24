@@ -31,6 +31,8 @@ func NewHandler(deps Deps) http.Handler{
 	mux.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))
 	//вход и тормоз один на всю панель
 	mux.HandleFunc("POST /api/login", requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))
+	//обмен длинного токена на новую пару
+	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.Logger)))
 
 	//оборачивание всех маршрутов
 	return requestLogging(deps.Logger,mux)
