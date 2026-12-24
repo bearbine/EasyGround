@@ -3,8 +3,10 @@ package postgres
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
+	"slices"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -152,5 +154,23 @@ func TestUserStoreGetCredentials(t *testing.T){
 
 	_,_,err = store.GetCredentials(ctx,":ad.min")
 	if !errors.Is(err,users.ErrInvalidUsername){t.Fatalf("мисс имя получено %v, хотя ErrInvalidUsername",err)}
+}
 
+//список по алфавиту
+func TestUserStoreList(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	//создаю не по алфавиту
+	second := newSessionUser(t,ctx,adminPool,appPool,"list-test-b")
+	first := newSessionUser(t,ctx,adminPool,appPool,"list-test-a")
+	if _,err := adminPool.Exec(ctx,"UPDATE public.users SET disabled_at = now() WHERE id = $1::uuid",second.ID); err != nil{t.Fatalf("отключение: %v",err)}
+
+	list,err := NewUserStore(appPool).List(ctx)
+	if err != nil{t.Fatalf("список: %v",err)}
+	
+	list = slices.DeleteFunc(list,func(user users.User)bool{return !strings.HasPrefix(user.Username,"list-test-")})
+	if len(list) != 2{t.Fatalf("учеток: %d, хотя 2",len(list))}
+	if list[0].ID != first.ID || list[1].ID != second.ID{t.Fatalf("порядок: %s, %s",list[0].Username,list[1].Username)}
+	if list[0].Role != users.RoleUser || !list[0].CreatedAt.Equal(first.CreatedAt){t.Fatalf("учетка: %+v, хотя %+v",list[0],first)}
+	if list[0].DisabledAt != nil{t.Fatal("первая учетка активна, а в списке отключена")}
+	if list[1].DisabledAt == nil{t.Fatal("вторая учетка отключена, а в списке активна")}
 }

@@ -13,6 +13,7 @@ type Deps struct{
 	LoginChecker LoginChecker//проверка имени и пароля
 	LoginJournal LoginJournal//аудит входов
 	Sessions SessionStore //сесиии и токены
+	Users UserStore//учетки панели
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
@@ -32,6 +33,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("GET /api/hosts/{id}",getHost(deps.Hosts,deps.Logger))//получение хоста
 	closed.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))//переименование хоста
 	closed.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))//удаление записи хоста
+	closed.HandleFunc("GET /api/users",listUsers(deps.Users,deps.Logger))//список учеток
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireAdmin(closed)))//вход, потом роль админа
 
 	//оборачивание всех маршрутов

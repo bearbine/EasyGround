@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"errors"
 	"io"
+	"log/slog"
 	json "encoding/json/v2"
 
 	
@@ -40,4 +41,17 @@ func readJSON(w http.ResponseWriter,r *http.Request,dst any)bool{
 	}
 
 	return true
+}
+
+//отдает value клиенту как json
+func writeJSON(w http.ResponseWriter,r *http.Request, logger *slog.Logger,status int,value any){
+	body,err := json.Marshal(value)
+	if err != nil{
+		logger.Error("подготовка ответа","error",err,"request_id",RequestID(r.Context()))
+		http.Error(w,"не удалось подготовить ответ",http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type","application/json")
+	w.WriteHeader(status)
+	if _,err := w.Write(body); err != nil{logger.Error("отправка ответа","error",err,"request_id",RequestID(r.Context()))}
 }

@@ -61,3 +61,18 @@ func (s *UserStore) GetCredentials(ctx context.Context, username string)(users.U
 
 	return user,passwordHash,nil
 }
+
+//все учетки по алфавиту,отключенные тоже
+func (s*UserStore) List(ctx context.Context)([]users.User,error){
+	rows,err := s.pool.Query(ctx,`
+		SELECT id::text, username, role, created_at, disabled_at
+		FROM public.users
+		ORDER BY username
+	`)
+	if err != nil{return nil,fmt.Errorf("запрос списка юзеров: %w",err)}
+	
+	result,err := pgx.CollectRows(rows,pgx.RowToStructByName[users.User])
+	if err != nil{return nil,fmt.Errorf("чтение списка юзеров: %w",err)}
+	
+	return result,nil
+}

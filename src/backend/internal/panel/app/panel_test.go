@@ -132,6 +132,7 @@ func TestPanel(t *testing.T){
 	send("чужой пароль","POST","/api/login","",`{"username":"panel-test","password":"wrong-password-123"}`,401)
 	send("вход","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
 	send("хосты","GET","/api/hosts",tokens.Access,"",200)
+	send("юзеры","GET","/api/users",tokens.Access,"",200)
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
 	send("выход","POST","/api/logout",tokens.Access,"",204)

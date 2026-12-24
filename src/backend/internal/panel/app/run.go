@@ -25,7 +25,8 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	logger.Info("Подключение к PostgreSQL УСТАНОВЛЕНО")
 	
 	hostStore := postgres.NewHostStore(pool) //хранилище юзает открытый общий пул
-	loginChecker,err := auth.NewLoginChecker(postgres.NewUserStore(pool))
+	userStore := postgres.NewUserStore(pool)
+	loginChecker,err := auth.NewLoginChecker(userStore)
 	if err != nil{return fmt.Errorf("проверка входа: %w",err)}
 
 	sessionStore := postgres.NewSessionStore(pool)
@@ -43,6 +44,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		LoginChecker:loginChecker,
 		LoginJournal:postgres.NewAuditStore(pool),
 		Sessions:sessionStore,
+		Users:userStore,
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 

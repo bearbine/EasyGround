@@ -28,15 +28,6 @@ func (emptyHostStore) Delete(ctx context.Context,id string)error{panic("неож
 //проверяет маршруты через тот же обработчик
 //котоырй потом подключи к хттпсерверу
 
-//шлеп запрос к хостам от админа
-func sendHost(store HostStore,method,path,body string)*httptest.ResponseRecorder{
-	r := httptest.NewRequest(method,path,strings.NewReader(body))
-	r.Header.Set("Content-Type","application/json")
-	w := httptest.NewRecorder()
-
-	loggedInHandler(slog.New(slog.DiscardHandler),store).ServeHTTP(w,r)
-	return w
-}
 func TestRoutes(t *testing.T){
 	//в тестах маршрутов отбрасываем логи что бы не засорять вывод
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
@@ -128,3 +119,20 @@ func TestRoutesRequireAdmin(t *testing.T){
 		})
 	}
 }
+
+//шлет запрос от админа в депс только то, что нужно тесту
+func sendAdmin(deps Deps,method,path,body string) *httptest.ResponseRecorder{
+	deps.Logger = slog.New(slog.DiscardHandler)
+	deps.Sessions = &fakeSessionStore{user:users.User{Role:users.RoleAdmin}}
+	
+	r := httptest.NewRequest(method,path,strings.NewReader(body))
+	r.Header.Set("Content-Type","application/json")
+	r.Header.Set("Authorization","Bearer access-token")
+	w := httptest.NewRecorder()
+	NewHandler(deps).ServeHTTP(w,r)
+
+	return w
+}
+
+//шлет запрос, для хостов
+func sendHost(store HostStore,method,path,body string) *httptest.ResponseRecorder{return sendAdmin(Deps{Hosts:store},method,path,body)}
