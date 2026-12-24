@@ -109,12 +109,23 @@ func TestLoginFailure(t *testing.T){
 		t.Run(tt.name,func(t *testing.T){
 			checker := fakeLoginChecker{err:tt.checkErr}
 			journal := &fakeLoginJournal{err:tt.journalErr}
-			w := sendLogin(login(checker,&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+			sessions := &fakeSessionStore{}
+			w := sendLogin(login(checker,sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 			if !slices.Equal(journal.records,tt.records){t.Fatalf("аудит: %+v, хотя %+v",journal.records,tt.records)}
+			if len(sessions.created) != 0{t.Fatalf("сессий: %d, хотя 0",len(sessions.created))}
 		})
 	}
+}
+
+//пароль верный, но база не записала сессию
+//тогда токен не даем
+func TestLoginSessionError(t *testing.T){
+	sessions := &fakeSessionStore{err:errors.New("секрет базы")}
+	w := sendLogin(login(fakeLoginChecker{},sessions,&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+	if w.Code != http.StatusInternalServerError{t.Fatalf("статус %d, хотя %d",w.Code,http.StatusInternalServerError)}
+	if got := w.Body.String(); got != "не удалось войти\n"{t.Fatalf("ответ: %q, хотя \"не удалось войти\"",got)}
 }
 
 //отказная попытка в вводе пароля с одного ип
