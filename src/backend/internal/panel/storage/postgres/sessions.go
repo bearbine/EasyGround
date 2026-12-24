@@ -140,3 +140,14 @@ func(s *SessionStore) Close(ctx context.Context,accessHash []byte) error{
 	if err != nil{return fmt.Errorf("выход: %w",err)}
 	return nil
 }
+
+//удаляю закрытые и просроченные
+func (s *SessionStore) DeleteEnded(ctx context.Context)(int64,error){
+	result,err := s.pool.Exec(ctx,`
+		DELETE FROM public.sessions
+		WHERE closed_at IS NOT NULL OR expires_at <= now()
+	`)
+	if err != nil{return 0,fmt.Errorf("чистка сессий: %w",err)}
+	
+	return result.RowsAffected(),nil
+}

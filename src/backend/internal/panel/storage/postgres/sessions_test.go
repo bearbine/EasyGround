@@ -317,3 +317,50 @@ func TestSessionStoreClose(t *testing.T){
 	//комп остался
 	if _,err := store.FindUser(ctx,pcAccess); err != nil{t.Fatalf("комп после выхода мобилки: %v",err)}
 }
+
+//чистка
+func TestSessionStoreDeleteEnded(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-cleanup")
+	store := NewSessionStore(appPool)
+
+	cases := []struct{
+		name string
+		change string
+		tokens int
+	}{
+		//сессией еще пользуются
+		{"active","",2},
+		//вышел или токен украли
+		{"closed","UPDATE public.sessions SET closed_at = now() WHERE id = (SELECT session_id FROM public.session_tokens WHERE hash = $1)",0},
+		//прошло 30 дней
+		{"expired","UPDATE public.sessions SET created_at = now() - interval '31 days', expires_at = now() - interval '1 day' WHERE id = (SELECT session_id FROM public.session_tokens WHERE hash = $1)",0},
+	}
+	
+	access := make([][]byte,len(cases))
+	refresh := make([][]byte,len(cases))
+	for i,tc := range cases{
+		_,access[i] = auth.NewToken()
+		_,refresh[i] = auth.NewToken()
+		if err := store.Create(ctx,user.ID,access[i],refresh[i]); err != nil{t.Fatalf("создание сессии: %v",err)}
+		if tc.change == ""{continue}
+		if _,err := adminPool.Exec(ctx,tc.change,access[i]); err != nil{t.Fatalf("подготовка %s: %v",tc.name,err)}
+	}
+
+	deleted,err := store.DeleteEnded(ctx)
+	if err != nil{t.Fatalf("чистка: %v",err)}
+	if deleted < 2{t.Fatalf("удалено: %d, хотя не меньше 2",deleted)}
+
+	for i,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			var tokens int
+			err := adminPool.QueryRow(ctx,"SELECT count(*) FROM public.session_tokens WHERE hash IN ($1,$2)",access[i],refresh[i]).Scan(&tokens)
+			if err != nil{t.Fatalf("чтение токенов: %v",err)}
+			if tokens != tc.tokens{t.Fatalf("токенов: %d, хотя %d",tokens,tc.tokens)}
+		})
+	}
+}
