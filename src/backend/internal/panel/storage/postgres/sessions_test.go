@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 	"time"
+	"errors"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 //=====================================
@@ -75,4 +77,49 @@ func TestSessionStoreCreate(t *testing.T){
 			if sessionTTL != 30*24*time.Hour{t.Fatalf("срок сессии: %v, хотя 30 дней",sessionTTL)}
 		})
 	}
+}
+
+//сбой на любом из токенов
+func TestSessionStoreCreateRollback(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-rollback")
+	store := NewSessionStore(appPool)
+
+	//первая сессия занимает хеш, на нем и сломаются нексты
+	_,busyHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := store.Create(ctx,user.ID,busyHash,refreshHash); err != nil{t.Fatalf("первая сессия: %v",err)}
+	_,freeHash := auth.NewToken()
+	
+	cases := []struct{
+		name string
+		accessHash,refreshHash []byte
+	}{
+		//сессия уже записана, а короткий токен нет
+		{"access",busyHash,freeHash},
+		//записаны сессия и короткий токен, а длинный нет
+		{"refresh",freeHash,busyHash},
+	}
+	for _,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			err := store.Create(ctx,user.ID,tc.accessHash,tc.refreshHash)
+			pgErr,ok := errors.AsType[*pgconn.PgError](err)
+			if !ok || pgErr.Code != "23505"{t.Fatalf("ошибка: %v,хотя ждал 23505",err)}
+
+			var sessions,tokens int
+			err = adminPool.QueryRow(ctx,`
+				SELECT count(DISTINCT s.id), count(t.hash)
+				FROM public.sessions s
+				LEFT JOIN public.session_tokens t ON t.session_id = s.id
+				WHERE s.user_id = $1::uuid
+			`,user.ID).Scan(&sessions,&tokens)
+			if err != nil{t.Fatalf("подсчет: %v",err)}
+			if sessions != 1 || tokens != 2{t.Fatalf("сесии %d, токенов %d, хотя 1 и 2", sessions,tokens)}
+		})
+	}
+
 }
