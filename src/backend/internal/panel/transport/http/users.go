@@ -17,11 +17,12 @@ type UserStore interface{
 
 //что видно об учетке в апишке
 type userResponse struct{
-	ID string `json:"id"`
-	Username string `json:"username"`
-	Role users.Role `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
-	DisabledAt *time.Time `json:"disabled_at"`
+	ID string `json:"id"` //UUID
+	Username string `json:"username"` //юзер
+	Role users.Role `json:"role"` //admin или user
+	CreatedAt time.Time `json:"created_at"` //когда создана учетка
+	DisabledAt *time.Time `json:"disabled_at"` //null = активна, иначе время блока
+	TempPasswordUntil *time.Time `json:"temp_password_until"` //null = пароль постоянный, иначе до когда живет темповый
 }
 
 //==========================================================

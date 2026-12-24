@@ -174,3 +174,20 @@ func TestUserStoreList(t *testing.T){
 	if list[0].DisabledAt != nil{t.Fatal("первая учетка активна, а в списке отключена")}
 	if list[1].DisabledAt == nil{t.Fatal("вторая учетка отключена, а в списке активна")}
 }
+
+//временный пасс = 3 дня, постоянный = без
+func TestUserStoreCreateTemporary(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	store := NewUserStore(appPool)
+
+	permament := newSessionUser(t,ctx,adminPool,appPool,"temp-test-permanent")
+	if permament.TempPasswordUntil != nil{t.Fatalf("постоянный пароль получил срок: %v",permament.TempPasswordUntil)}
+
+	temporary,err := store.CreateTemporary(ctx,"temp-test-user",testPasswordHash,users.RoleUser)
+	if err != nil{t.Fatalf("создание с временным паролем: %v",err)}
+	defer func(){
+		if _,err := adminPool.Exec(ctx,"DELETE FROM public.users WHERE id = $1::uuid",temporary.ID); err != nil{t.Errorf("удаление тестового юзера: %v",err)}
+	}()
+	if temporary.TempPasswordUntil == nil{t.Fatal("у временного пароля нет срока")}
+	if ttl := temporary.TempPasswordUntil.Sub(temporary.CreatedAt); ttl != 3*24*time.Hour{t.Fatalf("срок: %v, хотя 72h",ttl)}
+}

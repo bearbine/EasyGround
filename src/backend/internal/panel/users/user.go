@@ -13,4 +13,5 @@ type User struct{
 	Role Role //admin или user
 	CreatedAt time.Time //когда создана учетка
 	DisabledAt *time.Time //nil = активна, иначе время блока
+	TempPasswordUntil *time.Time//nil = пароль постоянный, иначе темповый
 }

@@ -35,7 +35,7 @@ func TestListUsers(t *testing.T){
 		{"success",fakeUserStore{list:[]users.User{
 			{ID:"1",Username:"admin",Role:users.RoleAdmin,CreatedAt:created},
 			{ID:"2",Username:"friend",Role:users.RoleUser,CreatedAt:created,DisabledAt:&disabled},
-		}},http.StatusOK,`[{"id":"1","username":"admin","role":"admin","created_at":"2026-12-24T12:00:00Z","disabled_at":null},{"id":"2","username":"friend","role":"user","created_at":"2026-12-24T12:00:00Z","disabled_at":"2026-12-24T13:00:00Z"}]`},
+		}},http.StatusOK,`[{"id":"1","username":"admin","role":"admin","created_at":"2026-12-24T12:00:00Z","disabled_at":null,"temp_password_until":null},{"id":"2","username":"friend","role":"user","created_at":"2026-12-24T12:00:00Z","disabled_at":"2026-12-24T13:00:00Z","temp_password_until":null}]`},
 		//пустой список это [], а не null
 		{"empty",fakeUserStore{},http.StatusOK,"[]"},
 		//причина сбоя наружу не выходит
