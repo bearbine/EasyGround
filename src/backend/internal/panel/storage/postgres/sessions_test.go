@@ -123,3 +123,39 @@ func TestSessionStoreCreateRollback(t *testing.T){
 	}
 
 }
+
+//по короткому токену находим юзера
+func TestSessionStoreFindUser(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-find")
+	store := NewSessionStore(appPool)
+
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сесии: %v",err)}
+
+	found,err := store.FindUser(ctx,accessHash)
+	if err != nil{t.Fatalf("поиск по короткому токену: %v",err)}
+	if found.ID != user.ID || found.Username != user.Username || found.Role != user.Role{t.Fatalf("юзер: %+v, хотя %+v",found,user)}
+
+	_,unknownHash := auth.NewToken()
+	cases := []struct{
+		name string
+		hash []byte
+	}{
+		//длинный только для обновления, в панель по нему нельзя
+		{"refresh",refreshHash},
+		//такого токена не выдавали
+		{"unknown",unknownHash},
+	}
+	for _,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			_,err := store.FindUser(ctx,tc.hash)
+			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
+		})
+	}
+}

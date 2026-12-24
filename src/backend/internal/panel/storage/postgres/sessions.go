@@ -4,10 +4,12 @@ import(
 	"context"
 	"fmt"
 	"time"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 
 //хранит сессии через общий пул связи
@@ -48,4 +50,21 @@ func addTokens(ctx context.Context,tx pgx.Tx, sessionID string, accessHash,refre
 	}
 	if err := add(accessHash,"access",auth.AccessTTL); err != nil{return err}
 	return add(refreshHash,"refresh",auth.RefreshTTL)
+}
+
+//ищет юзера по хешу короткого токена
+//отказ на ErrInvalidToken
+func (s *SessionStore) FindUser(ctx context.Context, accessHash[]byte)(users.User,error){
+	var user users.User
+	err := s.pool.QueryRow(ctx,`
+		SELECT u.id::text, u.username, u.role, u.created_at, u.disabled_at
+		FROM public.session_tokens t
+		JOIN public.sessions s ON s.id = t.session_id
+		JOIN public.users u ON u.id = s.user_id
+		WHERE t.hash = $1 AND t.kind = 'access'
+	`,accessHash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
+	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
+	if err != nil{return users.User{},fmt.Errorf("поиск по токену: %w",err)}
+
+	return user,nil
 }
