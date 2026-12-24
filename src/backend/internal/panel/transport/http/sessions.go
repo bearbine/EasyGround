@@ -17,6 +17,7 @@ import(
 type SessionStore interface{
 	Create(ctx context.Context,userID string, accessHash,refreshHash []byte) error
 	Refresh(ctx context.Context, oldHash,accessHash,refreshHash []byte)(users.User,error)
+	Close(ctx context.Context,accessHash []byte) error
 }
 
 //что присылает клиент на обмен
@@ -72,5 +73,24 @@ func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) htt
 		w.Header().Set("Content-Type","application/json")
 		w.Header().Set("Cache-Control","no-store")
 		if _,err := w.Write(body); err != nil{logger.Error("отправка ответа","error",err,"request_id",RequestID(r.Context()))}
+	}
+}
+
+//закрываем сессию по короткому
+//при просроченном или повторном даст 204
+func logout(sessions SessionStore,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		token,ok := bearerToken(r)
+		if !ok{http.Error(w,"войдите заново",http.StatusUnauthorized); return}
+
+		ctx,cancel := context.WithTimeout(context.WithoutCancel(r.Context()),5*time.Second)
+		defer cancel()
+
+		if err := sessions.Close(ctx,auth.HashToken(token)); err != nil{
+			logger.Error("выход","error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось выйти",http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	}
 }

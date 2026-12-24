@@ -29,6 +29,7 @@ type fakeSessionStore struct{
 	err error
 	oldHash []byte
 	user users.User
+	closed [][]byte
 }
 
 //=====================================================
@@ -48,6 +49,15 @@ func(s *fakeSessionStore) Refresh(ctx context.Context,oldHash,accessHash,refresh
 	s.created = append(s.created,sessionRecord{s.user.ID,accessHash,refreshHash})
 	
 	return s.user,nil
+}
+
+//запомнит закрытие
+func (s *fakeSessionStore) Close(ctx context.Context, accessHash []byte) error{
+	if err := ctx.Err(); err != nil{return err}
+	if s.err != nil{return s.err}
+	s.closed = append(s.closed,accessHash)
+
+	return nil
 }
 
 //=================================
@@ -128,4 +138,40 @@ func TestRefreshReuseClientGone(t *testing.T){
 
 	handler.ServeHTTP(httptest.NewRecorder(),r)
 	if len(journal.reuses) != 1{t.Fatalf("повторов в аудите: %d, хотя 1",len(journal.reuses))}
+}
+
+//тест выхода
+func TestLogout(t *testing.T){
+	tests := []struct{
+		name string
+		header string
+		err error
+		status int
+		body string
+		closed [][]byte
+	}{
+		//сессия закрыта, тела у ответа нет
+		{"success","Bearer access-token",nil,http.StatusNoContent,"",[][]byte{auth.HashToken("access-token")}},
+		//без токена непонятно, что закрывать
+		{"no_token","",nil,http.StatusUnauthorized,"войдите заново\n",nil},
+		//сбой базы: сессия жива, об этом надо сказать
+		{"store_error","Bearer access-token",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось выйти\n",nil},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			sessions := &fakeSessionStore{err:tt.err}
+			handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Sessions:sessions})
+			ctx,cancel := context.WithCancel(t.Context())
+			cancel()
+
+			r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/logout",nil)
+			r.Header.Set("Authorization",tt.header)
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w,r)
+
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
+			if !reflect.DeepEqual(sessions.closed,tt.closed){t.Fatalf("закрыто: %x, хотя %x",sessions.closed,tt.closed)}
+		})
+	}
 }

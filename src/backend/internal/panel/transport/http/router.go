@@ -33,6 +33,8 @@ func NewHandler(deps Deps) http.Handler{
 	mux.HandleFunc("POST /api/login", requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))
 	//обмен длинного токена на новую пару
 	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))
+	//выход, тела у запроса нет
+	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))
 
 	//оборачивание всех маршрутов
 	return requestLogging(deps.Logger,mux)
