@@ -9,6 +9,7 @@ import(
 	"testing"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 
 //какой заголовок принимаем, а какой нет
@@ -56,7 +57,7 @@ func TestRequireLogin(t *testing.T){
 		found [][]byte
 	}{
 		//токен действует: запрос дошел до обработчика
-		{"success","Bearer access-token",nil,http.StatusOK,"внутри","",tokenHash},
+		{"success","Bearer access-token",nil,http.StatusOK,"admin","",tokenHash},
 		//без токена базу даже не спрашиваем
 		{"no_token","",nil,http.StatusUnauthorized,"войдите заново\n","Bearer",nil},
 		//токен неизвестен, просрочен или сессия закрыта
@@ -66,8 +67,8 @@ func TestRequireLogin(t *testing.T){
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			sessions := &fakeSessionStore{err:tt.err}
-			inside := http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){_,_ = w.Write([]byte("внутри"))})
+			sessions := &fakeSessionStore{user:users.User{Username:"admin"},err:tt.err}
+			inside := http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){_,_ = w.Write([]byte(currentUser(r.Context()).Username))})
 			handler := requireLogin(sessions,slog.New(slog.DiscardHandler),inside)
 			r := httptest.NewRequest(http.MethodGet, "/",nil)
 			r.Header.Set("Authorization",tt.header)

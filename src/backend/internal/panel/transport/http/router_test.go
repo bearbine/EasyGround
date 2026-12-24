@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 //подменя хранилища
 type emptyHostStore struct{}
@@ -58,7 +59,7 @@ func TestRoutes(t *testing.T){
 
 //в войденную панель каждый запрос идет с токеном
 func loggedInHandler(logger *slog.Logger,store HostStore) http.Handler{
-	handler := NewHandler(Deps{Logger:logger,Hosts:store,Sessions:&fakeSessionStore{}})
+		handler := NewHandler(Deps{Logger:logger,Hosts:store,Sessions:&fakeSessionStore{user:users.User{Role:users.RoleAdmin}}})
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		r.Header.Set("Authorization","Bearer access-token")
 		handler.ServeHTTP(w,r)
@@ -84,6 +85,35 @@ func TestRoutesRequireLogin(t *testing.T){
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w,httptest.NewRequest(tt.method,tt.path,nil))
 			if w.Code != http.StatusUnauthorized{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusUnauthorized)}
+		})
+	}
+}
+
+//после входа смотрю на роль
+func TestRoutesRequireAdmin(t *testing.T){
+	tests := []struct{
+		name string
+		role users.Role
+		status int
+		body string
+	}{
+		{"admin",users.RoleAdmin,http.StatusOK,"[]"},
+		//вошел, но прав нет: 403, а не 401, входить заново бесполезно
+		{"user",users.RoleUser,http.StatusForbidden,"недостаточно прав\n"},
+		//роль потерялась из-за ошибки в коде: тоже не пускаем
+		{"empty","",http.StatusForbidden,"недостаточно прав\n"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			sessions := &fakeSessionStore{user:users.User{Role:tt.role}}
+			handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Hosts:emptyHostStore{},Sessions:sessions})
+			r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
+			r.Header.Set("Authorization","Bearer access-token")
+			w := httptest.NewRecorder()
+			
+			handler.ServeHTTP(w,r)
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 		})
 	}
 }
