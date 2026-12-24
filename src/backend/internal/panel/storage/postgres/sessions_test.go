@@ -194,7 +194,7 @@ func TestSessionStoreRejects(t *testing.T){
 			if _,err := adminPool.Exec(ctx,tc.change,user.ID); err != nil{t.Fatalf("изменение: %v",err)}
 			_,err := store.FindUser(ctx,accessHash)
 			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
-			
+
 			_,newAccess := auth.NewToken()
 			_,newRefresh := auth.NewToken()
 			_,err = store.Refresh(ctx,refreshHash,newAccess,newRefresh)
@@ -268,6 +268,9 @@ func TestSessionStoreRefreshReuse(t *testing.T){
 	_,newAccess := auth.NewToken()
 	_,newRefresh := auth.NewToken()
 	if _,err := store.Refresh(ctx,refreshHash,newAccess,newRefresh); err != nil{t.Fatalf("первый обмен: %v",err)}
+
+	//тут варик будет если токен просрочен то повтор все равно ловим
+	if _,err := adminPool.Exec(ctx,"UPDATE public.session_tokens SET expires_at = now() WHERE hash = $1",refreshHash); err != nil{t.Fatalf("срок токена: %v",err)}
 
 	//то же второй раз
 	_,thiefAccess := auth.NewToken()
