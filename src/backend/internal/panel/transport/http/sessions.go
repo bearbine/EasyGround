@@ -18,6 +18,7 @@ type SessionStore interface{
 	Create(ctx context.Context,userID string, accessHash,refreshHash []byte) error
 	Refresh(ctx context.Context, oldHash,accessHash,refreshHash []byte)(users.User,error)
 	Close(ctx context.Context,accessHash []byte) error
+	FindUser(ctx context.Context,accessHash []byte)(users.User,error)
 }
 
 //что присылает клиент на обмен
@@ -60,7 +61,7 @@ func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) htt
 			logger.Error("запись повтора в аудит","error",err,"username",user.Username,"addr",addr,"request_id",RequestID(r.Context()))
 			}
 		}
-		if reused || errors.Is(err,auth.ErrInvalidToken){http.Error(w,"войдите заново",http.StatusUnauthorized);return}
+		if reused || errors.Is(err,auth.ErrInvalidToken){unauthorized(w);return}
 		if err != nil{fail("обмен токена",err);return}
 		//#nosec G117
 		//НЕ УДАЛЯТЬ ИНАЧЕ УРОНИТЕ CI
@@ -81,7 +82,7 @@ func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) htt
 func logout(sessions SessionStore,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
 		token,ok := bearerToken(r)
-		if !ok{http.Error(w,"войдите заново",http.StatusUnauthorized); return}
+		if !ok{unauthorized(w); return}
 
 		ctx,cancel := context.WithTimeout(context.WithoutCancel(r.Context()),5*time.Second)
 		defer cancel()

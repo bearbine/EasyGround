@@ -18,23 +18,21 @@ type Deps struct{
 // NewHandler создает маршрутизатор хттп запросов панели
 func NewHandler(deps Deps) http.Handler{
 	mux := http.NewServeMux() 
-	// направляем запрос в обработчик
-	mux.HandleFunc("GET /healthz", health)
-	mux.HandleFunc("GET /api/hosts", listHosts(deps.Hosts,deps.Logger))
-	//создание хоста
-	mux.HandleFunc("POST /api/hosts",requireJSON(createHost(deps.Hosts,deps.Logger)))
-	//получение хоста
-	mux.HandleFunc("GET /api/hosts/{id}",getHost(deps.Hosts,deps.Logger))
-	//переименование хоста
-	mux.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))
-	//удаление записи хоста
-	mux.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))
-	//вход и тормоз один на всю панель
-	mux.HandleFunc("POST /api/login", requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))
-	//обмен длинного токена на новую пару
-	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))
-	//выход, тела у запроса нет
-	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))
+	//открыто без входа
+	mux.HandleFunc("GET /healthz",health)//жива ли панель
+	mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))//вход и тормоз один на всю панель
+	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))//обмен длинного токена на новую пару
+	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))//выход, тела у запроса нет
+
+	//все остальное в /api/ только после входа
+	closed := http.NewServeMux()
+
+	closed.HandleFunc("GET /api/hosts",listHosts(deps.Hosts,deps.Logger))//список хостов
+	closed.HandleFunc("POST /api/hosts",requireJSON(createHost(deps.Hosts,deps.Logger)))//создание хоста
+	closed.HandleFunc("GET /api/hosts/{id}",getHost(deps.Hosts,deps.Logger))//получение хоста
+	closed.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))//переименование хоста
+	closed.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))//удаление записи хоста
+	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,closed))//проверка входа перед всем 
 
 	//оборачивание всех маршрутов
 	return requestLogging(deps.Logger,mux)

@@ -30,6 +30,7 @@ type fakeSessionStore struct{
 	oldHash []byte
 	user users.User
 	closed [][]byte
+	found [][]byte
 }
 
 //=====================================================
@@ -58,6 +59,11 @@ func (s *fakeSessionStore) Close(ctx context.Context, accessHash []byte) error{
 	s.closed = append(s.closed,accessHash)
 
 	return nil
+}
+//ретурним юзера по короткому
+func(s *fakeSessionStore) FindUser(ctx context.Context, accessHash []byte)(users.User,error){
+	s.found = append(s.found,accessHash)
+	return s.user,s.err
 }
 
 //=================================

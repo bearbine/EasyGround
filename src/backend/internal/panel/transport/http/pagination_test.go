@@ -92,7 +92,7 @@ func TestListHostsPagination(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(Deps{Logger:logger,Hosts:store})
+			handler := loggedInHandler(logger,store)
 
 			r := httptest.NewRequest(http.MethodGet,"/api/hosts"+tt.query,nil)
 			w := httptest.NewRecorder()
@@ -130,7 +130,7 @@ func TestListHostsRejectsInvalidPagination(t *testing.T){
 				},
 			}
 			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := NewHandler(Deps{Logger:logger,Hosts:store})
+			handler := loggedInHandler(logger,store)
 
 			r := httptest.NewRequest(http.MethodGet,"/api/hosts?"+tt.query,nil)
 			w := httptest.NewRecorder()

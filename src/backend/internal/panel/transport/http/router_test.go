@@ -55,3 +55,35 @@ func TestRoutes(t *testing.T){
 		})
 	}
 }
+
+//в войденную панель каждый запрос идет с токеном
+func loggedInHandler(logger *slog.Logger,store HostStore) http.Handler{
+	handler := NewHandler(Deps{Logger:logger,Hosts:store,Sessions:&fakeSessionStore{}})
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		r.Header.Set("Authorization","Bearer access-token")
+		handler.ServeHTTP(w,r)
+	})
+}
+
+//без токена закрыто все
+func TestRoutesRequireLogin(t *testing.T){
+	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Hosts:emptyHostStore{},Sessions:&fakeSessionStore{}})
+	tests := []struct{
+		method string
+		path string
+	}{
+		{http.MethodGet,"/api/hosts"},
+		{http.MethodPost,"/api/hosts"},
+		{http.MethodGet,"/api/hosts/1"},
+		{http.MethodPatch,"/api/hosts/1"},
+		{http.MethodDelete,"/api/hosts/1"},
+		{http.MethodGet,"/api/unknown"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.method+tt.path,func(t *testing.T){
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w,httptest.NewRequest(tt.method,tt.path,nil))
+			if w.Code != http.StatusUnauthorized{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusUnauthorized)}
+		})
+	}
+}
