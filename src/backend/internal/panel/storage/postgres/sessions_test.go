@@ -287,3 +287,33 @@ func TestSessionStoreRefreshReuse(t *testing.T){
 	_,err = store.Refresh(ctx,refreshHash,thiefAccess,thiefRefresh)
 	if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("3 раз: %v, хотя ErrInvalidToken",err)}
 }
+
+//выход закрывает сессию. закрывается только своя
+func TestSessionStoreClose(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-close")
+	store := NewSessionStore(appPool)
+
+	_,phoneAccess := auth.NewToken()
+	_,phoneRefresh := auth.NewToken()
+	if err := store.Create(ctx,user.ID,phoneAccess,phoneRefresh); err != nil{t.Fatalf("сессия телефона: %v",err)}
+	_,pcAccess := auth.NewToken()
+	_,pcRefresh := auth.NewToken()
+	if err := store.Create(ctx,user.ID,pcAccess,pcRefresh); err != nil{t.Fatalf("сессия пк: %v",err)}
+
+	//короткий токен просрочен, выйти можно всегда
+	if _,err := adminPool.Exec(ctx,"UPDATE public.session_tokens SET expires_at = now() WHERE hash = $1",phoneAccess); err != nil{t.Fatalf("срок токена: %v",err)}
+
+	for i := range 2{if err := store.Close(ctx,phoneAccess); err != nil{t.Fatalf("выход %d: %v",i+1,err)}}
+
+	//мобилка вышла
+	_,newAccess := auth.NewToken()
+	_,newRefresh := auth.NewToken()
+	if _,err := store.Refresh(ctx,phoneRefresh,newAccess,newRefresh); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("мобилка после выхода: %v, хотя ErrInvalidToken",err)}
+	//комп остался
+	if _,err := store.FindUser(ctx,pcAccess); err != nil{t.Fatalf("комп после выхода мобилки: %v",err)}
+}

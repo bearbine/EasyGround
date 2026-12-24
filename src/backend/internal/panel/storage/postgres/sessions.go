@@ -124,3 +124,19 @@ func (s *SessionStore) closeReused(ctx context.Context,hash []byte)(users.User,e
 	
 	return user,auth.ErrTokenReused
 }
+
+//закрываю сессию по хешу ее короткого
+//еслим что без срока
+func(s *SessionStore) Close(ctx context.Context,accessHash []byte) error{
+	_,err := s.pool.Exec(ctx,`
+		UPDATE public.sessions s
+		SET closed_at = now()
+		FROM public.session_tokens t
+		WHERE t.hash = $1
+			AND t.kind = 'access'
+			AND s.id = t.session_id
+			AND s.closed_at IS NULL
+	`,accessHash)
+	if err != nil{return fmt.Errorf("выход: %w",err)}
+	return nil
+}
