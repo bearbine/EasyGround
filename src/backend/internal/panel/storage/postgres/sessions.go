@@ -83,7 +83,14 @@ func (s *SessionStore) Refresh(ctx context.Context, oldHash,accessHash,refreshHa
 			SET used_at = now()
 			FROM public.sessions s
 			JOIN public.users u ON u.id = s.user_id
-			WHERE t.hash = $1 AND t.kind = 'refresh' AND s.id = t.session_id AND t.used_at IS NULL
+			WHERE t.hash = $1
+				AND t.kind = 'refresh'
+				AND s.id = t.session_id
+				AND t.used_at IS NULL
+				AND t.expires_at > now()
+				AND s.expires_at > now()
+				AND s.closed_at IS NULL
+				AND u.disabled_at IS NULL
 			RETURNING s.id::text, u.id::text, u.username, u.role, u.created_at, u.disabled_at
 		`,oldHash).Scan(&sessionID,&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
 
@@ -104,8 +111,11 @@ func (s *SessionStore) closeReused(ctx context.Context,hash []byte)(users.User,e
 		UPDATE public.sessions s
 		SET closed_at = now()
 		FROM public.session_tokens t, public.users u
-		WHERE t.hash = $1 AND t.kind = 'refresh' AND t.used_at IS NOT NULL
-			AND s.id = t.session_id AND s.closed_at IS NULL
+		WHERE t.hash = $1
+			AND t.kind = 'refresh'
+			AND t.used_at IS NOT NULL
+			AND s.id = t.session_id
+			AND s.closed_at IS NULL
 			AND u.id = s.user_id
 		RETURNING u.id::text, u.username, u.role, u.created_at, u.disabled_at
 	`,hash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)

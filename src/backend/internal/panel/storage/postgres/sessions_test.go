@@ -161,7 +161,7 @@ func TestSessionStoreFindUser(t *testing.T){
 }
 
 //токен был, но что-то поменялось и дальше тогда не пускаем
-func TestSessionStoreFindUserRejects(t *testing.T){
+func TestSessionStoreRejects(t *testing.T){
 	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
 	defer cancel()
 
@@ -194,6 +194,11 @@ func TestSessionStoreFindUserRejects(t *testing.T){
 			if _,err := adminPool.Exec(ctx,tc.change,user.ID); err != nil{t.Fatalf("изменение: %v",err)}
 			_,err := store.FindUser(ctx,accessHash)
 			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
+			
+			_,newAccess := auth.NewToken()
+			_,newRefresh := auth.NewToken()
+			_,err = store.Refresh(ctx,refreshHash,newAccess,newRefresh)
+			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("длинный: %v, хотя ErrInvalidToken",err)}
 		})
 	}
 }
