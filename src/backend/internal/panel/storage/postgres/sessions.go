@@ -71,3 +71,27 @@ func (s *SessionStore) FindUser(ctx context.Context, accessHash[]byte)(users.Use
 
 	return user,nil
 }
+
+//рефрешим длинный токен на новую пару и ретурним юзеру
+//старый помечаем юзаным презом
+func (s *SessionStore) Refresh(ctx context.Context, oldHash,accessHash,refreshHash []byte)(users.User,error){
+	var user users.User
+	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		var sessionID string
+		err := tx.QueryRow(ctx,`
+			UPDATE public.session_tokens t
+			SET used_at = now()
+			FROM public.sessions s
+			JOIN public.users u ON u.id = s.user_id
+			WHERE t.hash = $1 AND t.kind = 'refresh' AND s.id = t.session_id
+			RETURNING s.id::text, u.id::text, u.username, u.role, u.created_at, u.disabled_at
+		`,oldHash).Scan(&sessionID,&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
+
+		if err != nil{return err}
+		return addTokens(ctx,tx,sessionID,accessHash,refreshHash)
+	})
+	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
+	if err != nil{return users.User{},fmt.Errorf("обновление сессии: %w",err)}
+	
+	return user,nil
+}

@@ -197,3 +197,50 @@ func TestSessionStoreFindUserRejects(t *testing.T){
 		})
 	}
 }
+
+//длинный токен меняем на новую пару
+func TestSessionStoreRefresh(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-refresh")
+	store := NewSessionStore(appPool)
+
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+
+	for i := range 2{
+		_,newAccess := auth.NewToken()
+		_,newRefresh := auth.NewToken()
+		owner,err := store.Refresh(ctx,refreshHash,newAccess,newRefresh)
+		if err != nil{t.Fatalf("обнова %d: %v",i+1,err)}
+		if owner.ID != user.ID{t.Fatalf("обновление %d: юзер %s, хотя %s",i+1,owner.ID,user.ID)}
+
+		found,err := store.FindUser(ctx,newAccess)
+		if err != nil{t.Fatalf("новый короткий %d: %v",i+1,err)}
+		if found.ID != user.ID{t.Fatalf("новый короткий %d: юзер %s, хотя %s",i+1,found.ID,user.ID)}
+		accessHash,refreshHash = newAccess,newRefresh
+	}
+
+	_,unknownHash := auth.NewToken()
+	cases := []struct{
+		name string
+		hash []byte
+	}{
+		//коротким продлить сессию нельзя
+		{"access",accessHash},
+		//такого токена не выдавали
+		{"unknown",unknownHash},
+	}
+	for _,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			_,newAccess := auth.NewToken()
+			_,newRefresh := auth.NewToken()
+			_,err := store.Refresh(ctx,tc.hash,newAccess,newRefresh)
+			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
+		})
+	}
+}
