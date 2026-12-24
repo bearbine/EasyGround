@@ -17,11 +17,12 @@ import (
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
 func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger) error {
+	if err := checkAddr(addr); err != nil{return err}
 	//создаем пул и проверяем соединение до запуска сервера
 	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
 	if err !=nil{return err}
 	defer pool.Close()
-	logger.Info("Покдлючение к PostgreSQL УСТАНОВЛЕНО")
+	logger.Info("Подключение к PostgreSQL УСТАНОВЛЕНО")
 	
 	hostStore := postgres.NewHostStore(pool) //хранилище юзает открытый общий пул
 	loginChecker,err := auth.NewLoginChecker(postgres.NewUserStore(pool))
