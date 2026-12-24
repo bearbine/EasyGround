@@ -1,0 +1,78 @@
+package postgres
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//=====================================
+//юзер для сессий
+func newSessionUser(t *testing.T,ctx context.Context,adminPool,appPool *pgxpool.Pool, name string) users.User{
+	t.Helper()
+	user,err := NewUserStore(appPool).Create(ctx,name,testPasswordHash,users.RoleUser)
+	if err != nil{t.Fatalf("создание юзера: %v",err)}
+
+	t.Cleanup(func(){
+		cleanupCtx,cancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cancel()
+		//ПОРЯДОК ТУТ ПИЗДЕЦ ВАЖЕН: ТОКЕН БУДЕТ ССЫЛАТЬСЯ НА СЕССИЮ, А СЕССИИ НА ЮЗЕРА
+		for _,query := range []string{
+			"DELETE FROM public.session_tokens WHERE session_id IN (SELECT id FROM public.sessions WHERE user_id = $1::uuid)",
+			"DELETE FROM public.sessions WHERE user_id = $1::uuid",
+			"DELETE FROM public.users WHERE id = $1::uuid",
+		}{
+			if _,err := adminPool.Exec(cleanupCtx,query,user.ID); err != nil{t.Errorf("очистка: %v",err)}
+		}
+	})
+
+	return user
+}
+
+//новая сессия (два токена, у каждого свой вид и срок)
+func TestSessionStoreCreate(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	//админ 
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная 
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-create")
+
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := NewSessionStore(appPool).Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	cases := []struct{
+		kind string
+		hash []byte
+		tokenTTL time.Duration
+	}{
+		//короткий ходит с каждым запросом
+		{"access",accessHash,5*time.Minute},
+		//длинный нужен только для обновления
+		{"refresh",refreshHash,7*24*time.Hour},
+	}
+	for _,tc := range cases{
+		t.Run(tc.kind,func(t *testing.T){
+			var kind string
+			var tokenTTL,sessionTTL time.Duration
+			
+			//срок считаю от момента входа
+			err := adminPool.QueryRow(ctx,`
+				SELECT t.kind, t.expires_at - s.created_at, s.expires_at - s.created_at
+				FROM public.session_tokens t
+				JOIN public.sessions s ON s.id = t.session_id
+				WHERE t.hash = $1 AND s.user_id = $2::uuid
+			`,tc.hash,user.ID).Scan(&kind,&tokenTTL,&sessionTTL)
+			if err != nil{t.Fatalf("чтение токена: %v",err)}
+			if kind != tc.kind{t.Fatalf("вид: %s, хотя %s",kind,tc.kind)}
+			if tokenTTL != tc.tokenTTL{t.Fatalf("срок токена: %v, хотя %v",tokenTTL,tc.tokenTTL)}
+			if sessionTTL != 30*24*time.Hour{t.Fatalf("срок сессии: %v, хотя 30 дней",sessionTTL)}
+		})
+	}
+}
