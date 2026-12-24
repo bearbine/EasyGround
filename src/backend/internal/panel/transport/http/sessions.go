@@ -6,6 +6,7 @@ import(
 	"log/slog"
 	"net/http"
 	"time"
+	"errors"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -32,7 +33,7 @@ type refreshResponse struct{
 //==========================================================
 
 //обмен длинного на новую пару
-func refresh(sessions SessionStore,logger *slog.Logger) http.HandlerFunc{
+func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
 		var request refreshRequest
 		if !readJSON(w,r,&request){return}
@@ -41,15 +42,25 @@ func refresh(sessions SessionStore,logger *slog.Logger) http.HandlerFunc{
 			logger.Error(step,"error",err,"request_id",RequestID(r.Context()))
 			http.Error(w,"не удалось обновить сессию",http.StatusInternalServerError)
 		}
+		addr,err := clientAddr(r)
+		if err != nil{fail("адрес клиента",err); return}
 
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)
 		defer cancel()
 
 		accessToken,accessHash := auth.NewToken()
 		refreshToken,refreshHash := auth.NewToken()
-		_,err := sessions.Refresh(ctx,auth.HashToken(request.RefreshToken),accessHash,refreshHash)
-		if err != nil{fail("обмен токена",err); return}
-
+		user,err := sessions.Refresh(ctx,auth.HashToken(request.RefreshToken),accessHash,refreshHash)
+		reused := errors.Is(err,auth.ErrTokenReused)
+		if reused{
+			auditCtx,cancelAudit := context.WithTimeout(context.WithoutCancel(r.Context()),3*time.Second)
+			defer cancelAudit()
+			if err := journal.AddTokenReuse(auditCtx,user.Username,addr); err != nil{
+			logger.Error("запись повтора в аудит","error",err,"username",user.Username,"addr",addr,"request_id",RequestID(r.Context()))
+			}
+		}
+		if reused || errors.Is(err,auth.ErrInvalidToken){http.Error(w,"войдите заново",http.StatusUnauthorized);return}
+		if err != nil{fail("обмен токена",err);return}
 		//#nosec G117
 		//НЕ УДАЛЯТЬ ИНАЧЕ УРОНИТЕ CI
 		body,err := json.Marshal(refreshResponse{

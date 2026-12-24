@@ -10,6 +10,8 @@ import(
 	"reflect"
 	"strings"
 	"testing"
+	"errors"
+	"slices"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -82,4 +84,48 @@ func TestRefreshSuccess(t *testing.T){
 	
 	session := []sessionRecord{{"user-1",auth.HashToken(got.AccessToken),auth.HashToken(got.RefreshToken)}}
 	if !reflect.DeepEqual(sessions.created,session){t.Fatalf("сессии: %+v, хотя %+v",sessions.created,session)}
+}
+
+//отказ в обмене
+func TestRefreshFailure(t *testing.T){
+	tests := []struct{
+		name string
+		err error
+		journalErr error
+		status int
+		body string
+		reuses []reuseRecord
+	}{
+		//токен неизвестен, просрочен или сессия закрыта
+		{"invalid",auth.ErrInvalidToken,nil,http.StatusUnauthorized,"войдите заново\n",nil},
+		//похоже на кражу: ответ такой же, но в аудите есть имя и адрес
+		{"reused",auth.ErrTokenReused,nil,http.StatusUnauthorized,"войдите заново\n",[]reuseRecord{{"admin","192.0.2.10"}}},
+		//аудит не записался: сессия уже закрыта, ответ не меняем
+		{"journal_error",auth.ErrTokenReused,errors.New("секрет журнала"),http.StatusUnauthorized,"войдите заново\n",[]reuseRecord{{"admin","192.0.2.10"}}},
+		//сбой базы: токен ни при чем, причина наружу не выходит
+		{"store_error",errors.New("секрет базы"),nil,http.StatusInternalServerError,"не удалось обновить сессию\n",nil},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			journal := &fakeLoginJournal{err:tt.journalErr}
+			w := sendRefresh(&fakeSessionStore{user:users.User{Username:"admin"},err:tt.err},journal)
+			
+			if w.Code != tt.status{t.Fatalf("статус: %d,хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q,хотя %q",got,tt.body)}
+			if !slices.Equal(journal.reuses,tt.reuses){t.Fatalf("аудит: %+v, хотя %+v",journal.reuses,tt.reuses)}
+		})
+	}
+}
+
+//вор отключился без ответа
+//запись будет аудит
+func TestRefreshReuseClientGone(t *testing.T){
+	journal := &fakeLoginJournal{}
+	handler := refresh(&fakeSessionStore{err:auth.ErrTokenReused},journal,slog.New(slog.DiscardHandler))
+	ctx,cancel := context.WithCancel(t.Context())
+	cancel()
+	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/refresh",strings.NewReader(`{"refresh_token":"old-token"}`))
+
+	handler.ServeHTTP(httptest.NewRecorder(),r)
+	if len(journal.reuses) != 1{t.Fatalf("повторов в аудите: %d, хотя 1",len(journal.reuses))}
 }

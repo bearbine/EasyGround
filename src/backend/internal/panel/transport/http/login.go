@@ -21,7 +21,10 @@ type LoginChecker interface{Check(ctx context.Context,username string,password s
 
 //пишет трай входа в аудит
 //postgres.AuditStore
-type LoginJournal interface{AddLogin(ctx context.Context,username string, addr netip.Addr,success bool) error}
+type LoginJournal interface{
+	AddLogin(ctx context.Context,username string, addr netip.Addr,success bool) error
+	AddTokenReuse(ctx context.Context,username string,addr netip.Addr) error
+}
 
 //что присылает клиент
 type loginRequest struct{

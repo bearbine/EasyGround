@@ -35,16 +35,23 @@ type loginRecord struct{
 //вместо аудита, складываем в память
 type fakeLoginJournal struct{
 	records []loginRecord
+	reuses []reuseRecord
 	err error
 }
+
+type reuseRecord struct{
+	username string
+	addr string
+}
+//====================================================
+
 //ретурним запись в аудите для свера
 func(j *fakeLoginJournal) AddLogin(ctx context.Context,username string,addr netip.Addr, success bool) error{
 	if err := ctx.Err(); err != nil{return err}//с отменой запроса база ниче не будет записывать
 	j.records = append(j.records,loginRecord{username,addr.String(),success})
+	
 	return j.err
 }
-
-//=============================
 //отправляем запрос на вход единого ип
 func sendLogin(handler http.Handler) *httptest.ResponseRecorder{
 	r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
@@ -54,7 +61,14 @@ func sendLogin(handler http.Handler) *httptest.ResponseRecorder{
 
 	return w
 }
-
+//повторы уходят в память
+func(j *fakeLoginJournal) AddTokenReuse(ctx context.Context,username string,addr netip.Addr) error{
+	if err := ctx.Err(); err != nil{return err}
+	j.reuses = append(j.reuses,reuseRecord{username,addr.String()})
+	
+	return j.err
+}
+//=============================
 //тру вход: 200, имя/роль/токены в боди,хеши в дб + аудит
 func TestLoginSuccess(t *testing.T){
 	checker := fakeLoginChecker{user:users.User{ID:"user-1",Username:"admin",Role:users.RoleAdmin}}

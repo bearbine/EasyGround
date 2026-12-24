@@ -32,7 +32,7 @@ func NewHandler(deps Deps) http.Handler{
 	//вход и тормоз один на всю панель
 	mux.HandleFunc("POST /api/login", requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))
 	//обмен длинного токена на новую пару
-	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.Logger)))
+	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))
 
 	//оборачивание всех маршрутов
 	return requestLogging(deps.Logger,mux)
