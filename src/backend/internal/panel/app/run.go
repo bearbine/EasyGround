@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 	"log/slog"
+	"sync"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
@@ -26,12 +27,21 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	loginChecker,err := auth.NewLoginChecker(postgres.NewUserStore(pool))
 	if err != nil{return fmt.Errorf("проверка входа: %w",err)}
 
+	sessionStore := postgres.NewSessionStore(pool)
+	tasksCtx,stopTasks := context.WithCancel(ctx)
+	var tasks sync.WaitGroup
+	defer func(){
+		stopTasks()
+		tasks.Wait()
+	}()
+	tasks.Go(func(){cleanSessions(tasksCtx,sessionStore,logger)})
+
 	handler := httptransport.NewHandler(httptransport.Deps{
 		Logger:logger,
 		Hosts:hostStore,
 		LoginChecker:loginChecker,
 		LoginJournal:postgres.NewAuditStore(pool),
-		Sessions:postgres.NewSessionStore(pool),
+		Sessions:sessionStore,
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 
