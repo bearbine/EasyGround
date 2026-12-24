@@ -62,6 +62,9 @@ func (s *SessionStore) FindUser(ctx context.Context, accessHash[]byte)(users.Use
 		JOIN public.sessions s ON s.id = t.session_id
 		JOIN public.users u ON u.id = s.user_id
 		WHERE t.hash = $1 AND t.kind = 'access'
+			AND t.expires_at > now() 
+			AND s.expires_at > now() AND s.closed_at IS NULL
+			AND u.disabled_at IS NULL
 	`,accessHash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
 	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
 	if err != nil{return users.User{},fmt.Errorf("поиск по токену: %w",err)}

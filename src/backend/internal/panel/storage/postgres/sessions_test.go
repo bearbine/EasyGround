@@ -159,3 +159,41 @@ func TestSessionStoreFindUser(t *testing.T){
 		})
 	}
 }
+
+//токен был, но что-то поменялось и дальше тогда не пускаем
+func TestSessionStoreFindUserRejects(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	store := NewSessionStore(appPool)
+
+	cases := []struct{
+		name string
+		change string
+	}{
+		//короткий токен прожил свои 5 минут
+		{"token-expired","UPDATE public.session_tokens SET expires_at = now() WHERE session_id IN (SELECT id FROM public.sessions WHERE user_id = $1::uuid)"},
+		//прошли 30 дней сессии
+		{"session-expired","UPDATE public.sessions SET created_at = now() - interval '30 days', expires_at = now() WHERE user_id = $1::uuid"},
+		//сессию закрыли: выход или кража токена
+		{"session-closed","UPDATE public.sessions SET closed_at = now() WHERE user_id = $1::uuid"},
+		//админ отключил учетку
+		{"user-disabled","UPDATE public.users SET disabled_at = now() WHERE id = $1::uuid"},
+	}
+	for _,tc := range cases{
+		t.Run(tc.name,func(t *testing.T){
+			user := newSessionUser(t,ctx,adminPool,appPool,tc.name)
+			_,accessHash := auth.NewToken()
+			_,refreshHash := auth.NewToken()
+			if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+			//сначала токен рабочий, иначе отказ ничего не доказывает
+			if _,err := store.FindUser(ctx,accessHash); err != nil{t.Fatalf("рабочий токен: %v",err)}
+
+			if _,err := adminPool.Exec(ctx,tc.change,user.ID); err != nil{t.Fatalf("изменение: %v",err)}
+			_,err := store.FindUser(ctx,accessHash)
+			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
+		})
+	}
+}
