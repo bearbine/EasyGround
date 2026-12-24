@@ -4,10 +4,7 @@ import (
 	"testing"
 	"errors"
 	"context"
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 )
@@ -91,12 +88,8 @@ func TestListHostsPagination(t *testing.T){
 					return []hosts.Host{},nil
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
-			r := httptest.NewRequest(http.MethodGet,"/api/hosts"+tt.query,nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodGet,"/api/hosts"+tt.query,"")
 
 			if w.Code != http.StatusOK{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusOK)}
 			if calls != 1{t.Fatalf("вызовы List:получил %d, хотя 1",calls)}
@@ -129,12 +122,8 @@ func TestListHostsRejectsInvalidPagination(t *testing.T){
 					return []hosts.Host{},nil
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
-			r := httptest.NewRequest(http.MethodGet,"/api/hosts?"+tt.query,nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodGet,"/api/hosts?"+tt.query,"")
 
 			if w.Code != http.StatusBadRequest{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusBadRequest)}
 			if calls != 0{t.Fatalf("вызовы List:получил %d, хотя 0",calls)}

@@ -12,13 +12,7 @@ import (
 //=========================
 func TestHostStoreList(t*testing.T){
 
-	ctx,cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	var hostID string
 	err := adminPool.QueryRow(ctx, `
@@ -56,13 +50,7 @@ func TestHostStoreList(t*testing.T){
 }
 //проверяем создание хоста в PostgreSQL
 func TestHostStoreCreate(t *testing.T){
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	//создаем хост
 	store := NewHostStore(appPool)
@@ -90,13 +78,7 @@ func TestHostStoreCreate(t *testing.T){
 }
 //проверяем получение одного хоста из PostgreSQL
 func TestHostStoreGet(t *testing.T){
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	//создаем хост
 	store := NewHostStore(appPool)
@@ -133,13 +115,7 @@ func TestHostStoreGet(t *testing.T){
 }
 //проверяем переименование хоста в PostgreSQL
 func TestHostStoreRename(t *testing.T){
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	//создаем хост
 	store := NewHostStore(appPool)
@@ -193,13 +169,7 @@ func TestHostStoreRename(t *testing.T){
 }
 //проверяем удаление хоста из PostgreSQL
 func TestHostStoreDelete(t *testing.T){
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	//создаем хост
 	store := NewHostStore(appPool)
@@ -233,13 +203,7 @@ func TestHostStoreDelete(t *testing.T){
 }
 //проверяем постраничное получение хостов из PostgreSQL
 func TestHostStoreListPagination(t *testing.T){
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	//админ для подготовки и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	
 	//учитываем существующие записи чтобы не менять чужие данные
 	var existingCount int

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"io"
 	"context"
+	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -26,6 +27,16 @@ func (emptyHostStore) Rename(ctx context.Context,id string,name string)(hosts.Ho
 func (emptyHostStore) Delete(ctx context.Context,id string)error{panic("неожиданный вызов Delete у emptyHostStore")}
 //проверяет маршруты через тот же обработчик
 //котоырй потом подключи к хттпсерверу
+
+//шлеп запрос к хостам от админа
+func sendHost(store HostStore,method,path,body string)*httptest.ResponseRecorder{
+	r := httptest.NewRequest(method,path,strings.NewReader(body))
+	r.Header.Set("Content-Type","application/json")
+	w := httptest.NewRecorder()
+
+	loggedInHandler(slog.New(slog.DiscardHandler),store).ServeHTTP(w,r)
+	return w
+}
 func TestRoutes(t *testing.T){
 	//в тестах маршрутов отбрасываем логи что бы не засорять вывод
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))

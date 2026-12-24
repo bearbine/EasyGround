@@ -54,13 +54,7 @@ func TestUsersConstraints(t *testing.T){
 //проверяем создание юзера через сторедж под прикладной ролью
 //и что повтор имени ретурнит доменную ошибку а не рав 23505
 func TestUserStoreCreate(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	//админ для очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	store := NewUserStore(appPool)
 	//заглавыные на входе
@@ -129,13 +123,7 @@ func TestUserStoreCreateRejectsInvalid(t *testing.T){
 //проверяем получение учетки и хеша по имени для входа
 //имя на входе в другом регистре ищется по нормализованному
 func TestUserStoreGetCredentials(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	//админ для очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	store := NewUserStore(appPool)
 	//готовим учетку уже проверенным Create

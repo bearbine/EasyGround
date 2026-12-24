@@ -1,10 +1,7 @@
 package httptransport
 
 import (
-	"io"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"context"
@@ -54,14 +51,9 @@ func (s hostStoreStub) Delete(ctx context.Context,id string)error{
 }
 //проверяем ответ API, когда список хостов пуст
 func TestListHostsEmpty(t *testing.T){
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,emptyHostStore{})
 
 	//создаем запрос и записываем ответ в память
-	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
-	w := httptest.NewRecorder()
-
-	handler.ServeHTTP(w,r)
+	w := sendHost(emptyHostStore{},http.MethodGet,"/api/hosts","")
 	if w.Code != http.StatusOK{t.Fatalf("статус: получил %d,хотя %d", w.Code,http.StatusOK)}
 
 	//тело ответа содержит джсон
@@ -81,11 +73,7 @@ func TestListHostsWithData(t *testing.T){
 			},
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
-	r := httptest.NewRequest(http.MethodGet, "/api/hosts",nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodGet,"/api/hosts","")
 
 	//проверка на ли успешно
 	if w.Code != http.StatusOK{
@@ -111,12 +99,8 @@ func TestListHostsWithData(t *testing.T){
 func TestListHostsStorageError(t *testing.T){
 	storeErr := errors.New("внутрення ошибка подключение к PostgreSQL")
 	store := hostStoreStub{err:storeErr,}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
-	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodGet,"/api/hosts","")
 
 	//ошибка хранилища должна быть 500
 	if w.Code != http.StatusInternalServerError{
@@ -146,14 +130,9 @@ func TestCreateHost(t *testing.T){
 			return want,nil
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем название в теле пост запроса
-	r := httptest.NewRequest(http.MethodPost,"/api/hosts",strings.NewReader(`{"name":"test-host"}`))
-	r.Header.Set("Content-Type","application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodPost,"/api/hosts",`{"name":"test-host"}`)
 
 	//создание должно ретурнить 201
 	if w.Code != http.StatusCreated{t.Fatalf("статус:получил %d,хотя %d", w.Code,http.StatusCreated)}
@@ -191,14 +170,9 @@ func TestCreateHostInvalidJSON(t *testing.T){
 					return hosts.Host{},nil
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//передаем тело запроса из текущего случая 
-			r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(tt.body))
-			r.Header.Set("Content-Type","application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodPost,"/api/hosts",tt.body)
 
 			if w.Code != http.StatusBadRequest{t.Fatalf("статус: получил %d, хотя %d", w.Code,http.StatusBadRequest)}
 			if calls != 0{t.Fatalf("вызовы Create:получил %d, хотя 0",calls)}
@@ -223,14 +197,9 @@ func TestCreateHostTooLarge(t *testing.T){
 					return hosts.Host{},nil
 				},
 			}
-						logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//передаем тело запроса из текущего случая
-			r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(tt.body))
-			r.Header.Set("Content-Type","application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodPost,"/api/hosts",tt.body)
 
 			if w.Code != http.StatusRequestEntityTooLarge{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusRequestEntityTooLarge)}
 			if calls != 0{t.Fatalf("вызовы Create:получил %d, хотя 0",calls)}
@@ -246,14 +215,9 @@ func TestCreateHostInvalidName(t *testing.T){
 			return hosts.Host{},hosts.ErrInvalidName
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем пустое название в теле пост запроса
-	r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(`{"name":""}`))
-	r.Header.Set("Content-Type","application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodPost,"/api/hosts",`{"name":""}`)
 
 	if w.Code != http.StatusBadRequest{t.Fatalf("статус: получил %d, хотя %d",w.Code,http.StatusBadRequest)}
 	if calls != 1{t.Fatalf("вызовы Create:получил %d, хотя 1",calls)}
@@ -268,14 +232,9 @@ func TestCreateHostStorageError(t *testing.T){
 			return hosts.Host{},storeErr
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем название в теле пост запроса
-	r := httptest.NewRequest(http.MethodPost,"/api/hosts", strings.NewReader(`{"name":"test-host"}`))
-	r.Header.Set("Content-Type","application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodPost,"/api/hosts",`{"name":"test-host"}`)
 
 	if w.Code != http.StatusInternalServerError{t.Fatalf("статус: получил %d, хотя %d",w.Code,http.StatusInternalServerError)}
 	if calls != 1{t.Fatalf("вызовы Create:получил %d, хотя 1",calls)}
@@ -300,13 +259,9 @@ func TestGetHost(t *testing.T){
 			return want,nil
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем ID хоста в адресе запроса
-	r := httptest.NewRequest(http.MethodGet,"/api/hosts/"+want.ID,nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodGet,"/api/hosts/"+want.ID,"")
 
 	if w.Code != http.StatusOK{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusOK)}
 	if calls != 1{t.Fatalf("вызовы Get:получил %d, хотя 1",calls)}
@@ -347,13 +302,9 @@ func TestGetHostErrors(t *testing.T){
 					return hosts.Host{},tt.err
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//передаем ID из текущего случая
-			r := httptest.NewRequest(http.MethodGet,"/api/hosts/"+tt.id,nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodGet,"/api/hosts/"+tt.id,"")
 
 			if w.Code != tt.status{t.Fatalf("статус:получил %d, хотя %d",w.Code,tt.status)}
 			if calls != 1{t.Fatalf("вызовы Get:получил %d, хотя 1",calls)}
@@ -379,14 +330,9 @@ func TestRenameHost(t *testing.T){
 			return want,nil
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем ID в адресе и новое название в теле запроса
-	r := httptest.NewRequest(http.MethodPatch,"/api/hosts/"+want.ID,strings.NewReader(`{"name":"renamed-host"}`))
-	r.Header.Set("Content-Type","application/json")
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodPatch,"/api/hosts/"+want.ID,`{"name":"renamed-host"}`)
 
 	if w.Code != http.StatusOK{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusOK)}
 	if calls != 1{t.Fatalf("вызовы Rename:получил %d, хотя 1",calls)}
@@ -428,14 +374,9 @@ func TestRenameHostErrors(t *testing.T){
 					return hosts.Host{},tt.err
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//хранилище возвращает ошибку из текущего случая
-			r := httptest.NewRequest(http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",strings.NewReader(`{"name":"renamed-host"}`))
-			r.Header.Set("Content-Type","application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",`{"name":"renamed-host"}`)
 
 			if w.Code != tt.status{t.Fatalf("статус:получил %d, хотя %d",w.Code,tt.status)}
 			if calls != 1{t.Fatalf("вызовы Rename:получил %d, хотя 1",calls)}
@@ -466,14 +407,9 @@ func TestRenameHostInvalidBody(t *testing.T){
 					return hosts.Host{},nil
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//передаем тело запроса из текущего случая
-			r := httptest.NewRequest(http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",strings.NewReader(tt.body))
-			r.Header.Set("Content-Type","application/json")
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodPatch,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",tt.body)
 
 			if w.Code != tt.status{t.Fatalf("статус:получил %d, хотя %d",w.Code,tt.status)}
 			if calls != 0{t.Fatalf("вызовы Rename:получил %d, хотя 0",calls)}
@@ -492,13 +428,9 @@ func TestDeleteHost(t *testing.T){
 			return nil
 		},
 	}
-	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-	handler := loggedInHandler(logger,store)
 
 	//передаем ID хоста в адресе запроса
-	r := httptest.NewRequest(http.MethodDelete,"/api/hosts/"+id,nil)
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	w := sendHost(store,http.MethodDelete,"/api/hosts/"+id,"")
 
 	if w.Code != http.StatusNoContent{t.Fatalf("статус:получил %d, хотя %d",w.Code,http.StatusNoContent)}
 	if calls != 1{t.Fatalf("вызовы Delete:получил %d, хотя 1",calls)}
@@ -527,13 +459,9 @@ func TestDeleteHostErrors(t *testing.T){
 					return tt.err
 				},
 			}
-			logger := slog.New(slog.NewTextHandler(io.Discard,nil))
-			handler := loggedInHandler(logger,store)
 
 			//хранилище возвращает ошибку из текущего случая
-			r := httptest.NewRequest(http.MethodDelete,"/api/hosts/550e8400-e29b-41d4-a716-446655440000",nil)
-			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			w := sendHost(store,http.MethodDelete,"/api/hosts/550e8400-e29b-41d4-a716-446655440000","")
 
 			if w.Code != tt.status{t.Fatalf("статус:получил %d, хотя %d",w.Code,tt.status)}
 			if calls != 1{t.Fatalf("вызовы Delete:получил %d, хотя 1",calls)}

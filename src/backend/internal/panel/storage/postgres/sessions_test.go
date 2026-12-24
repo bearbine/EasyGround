@@ -37,13 +37,7 @@ func newSessionUser(t *testing.T,ctx context.Context,adminPool,appPool *pgxpool.
 
 //новая сессия (два токена, у каждого свой вид и срок)
 func TestSessionStoreCreate(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	//админ 
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная 
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-create")
 
 	_,accessHash := auth.NewToken()
@@ -81,11 +75,7 @@ func TestSessionStoreCreate(t *testing.T){
 
 //сбой на любом из токенов
 func TestSessionStoreCreateRollback(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-rollback")
 	store := NewSessionStore(appPool)
 
@@ -126,11 +116,7 @@ func TestSessionStoreCreateRollback(t *testing.T){
 
 //по короткому токену находим юзера
 func TestSessionStoreFindUser(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-find")
 	store := NewSessionStore(appPool)
 
@@ -162,11 +148,7 @@ func TestSessionStoreFindUser(t *testing.T){
 
 //токен был, но что-то поменялось и дальше тогда не пускаем
 func TestSessionStoreRejects(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	store := NewSessionStore(appPool)
 
 	cases := []struct{
@@ -205,11 +187,7 @@ func TestSessionStoreRejects(t *testing.T){
 
 //длинный токен меняем на новую пару
 func TestSessionStoreRefresh(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-refresh")
 	store := NewSessionStore(appPool)
 
@@ -252,11 +230,7 @@ func TestSessionStoreRefresh(t *testing.T){
 
 //тест с кражой, длинный обменяли а потом он пришел еще раз
 func TestSessionStoreRefreshReuse(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-reuse")
 	store := NewSessionStore(appPool)
 
@@ -290,11 +264,7 @@ func TestSessionStoreRefreshReuse(t *testing.T){
 
 //выход закрывает сессию. закрывается только своя
 func TestSessionStoreClose(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-close")
 	store := NewSessionStore(appPool)
 
@@ -320,11 +290,7 @@ func TestSessionStoreClose(t *testing.T){
 
 //чистка
 func TestSessionStoreDeleteEnded(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-cleanup")
 	store := NewSessionStore(appPool)
 

@@ -13,13 +13,7 @@ import (
 //доабвляем туда входы под прикладной ролью
 //имя попадает ток если реально есть
 func TestAuditStoreAddLogin(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	//админ для чтения и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	user,err := NewUserStore(appPool).Create(ctx,"audit-test-user",testPasswordHash,users.RoleUser)
 	if err != nil{t.Fatalf("создание юзера: %v",err)}
@@ -70,13 +64,7 @@ func TestAuditStoreAddLogin(t *testing.T){
 //повтор длинного токена
 //в журнале будет видно, кого откуда
 func TestAuditStoreAddTokenReuse(t *testing.T){
-	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
-	defer cancel()
-
-	//админ для чтения и очистки тестовых данных
-	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
-	//прикладная роль для теста хранилища
-	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	ctx,adminPool,appPool := testDB(t)
 
 	addr := netip.MustParseAddr("198.51.100.1")
 	t.Cleanup(func(){

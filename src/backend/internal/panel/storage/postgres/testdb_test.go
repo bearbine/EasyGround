@@ -4,6 +4,7 @@ import(
 	"os"
 	"testing"
 	"context"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -48,4 +49,15 @@ func openTestDB(t*testing.T, ctx context.Context, envName, wantUser string)*pgxp
 	if currentUser != wantUser||sessionUser != wantUser{t.Fatalf("хотя %q, получили current_user=%q, session_user=%q", wantUser, currentUser, sessionUser)}
 
 	return pool
+}
+
+//общее начало теста базы
+func testDB(t *testing.T)(context.Context, *pgxpool.Pool,*pgxpool.Pool){
+	t.Helper()
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	t.Cleanup(cancel)
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	return ctx,adminPool,appPool
 }
