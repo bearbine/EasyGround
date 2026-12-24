@@ -83,15 +83,34 @@ func (s *SessionStore) Refresh(ctx context.Context, oldHash,accessHash,refreshHa
 			SET used_at = now()
 			FROM public.sessions s
 			JOIN public.users u ON u.id = s.user_id
-			WHERE t.hash = $1 AND t.kind = 'refresh' AND s.id = t.session_id
+			WHERE t.hash = $1 AND t.kind = 'refresh' AND s.id = t.session_id AND t.used_at IS NULL
 			RETURNING s.id::text, u.id::text, u.username, u.role, u.created_at, u.disabled_at
 		`,oldHash).Scan(&sessionID,&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
 
 		if err != nil{return err}
 		return addTokens(ctx,tx,sessionID,accessHash,refreshHash)
 	})
-	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
+	if errors.Is(err,pgx.ErrNoRows){return s.closeReused(ctx,oldHash)}
 	if err != nil{return users.User{},fmt.Errorf("обновление сессии: %w",err)}
 	
 	return user,nil
+}
+
+//проверяем ли не повтор, если повтор то закрываем
+//против кражи
+func (s *SessionStore) closeReused(ctx context.Context,hash []byte)(users.User,error){
+	var user users.User
+	err := s.pool.QueryRow(ctx,`
+		UPDATE public.sessions s
+		SET closed_at = now()
+		FROM public.session_tokens t, public.users u
+		WHERE t.hash = $1 AND t.kind = 'refresh' AND t.used_at IS NOT NULL
+			AND s.id = t.session_id AND s.closed_at IS NULL
+			AND u.id = s.user_id
+		RETURNING u.id::text, u.username, u.role, u.created_at, u.disabled_at
+	`,hash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
+	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
+	if err != nil{return users.User{},fmt.Errorf("закрытие сессии: %w",err)}
+	
+	return user,auth.ErrTokenReused
 }

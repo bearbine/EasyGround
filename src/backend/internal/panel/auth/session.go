@@ -12,5 +12,5 @@ const(
 	SessionTTL = 30*24*time.Hour//сессия
 )
 
-//одна ошибка на все отказы
-var ErrInvalidToken = errors.New("недействительный токен")
+var ErrInvalidToken = errors.New("недействительный токен")//одна ошибка на все отказы
+var ErrTokenReused = errors.New("токен уже использован") //длинный токен пришел второй раз

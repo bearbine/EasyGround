@@ -244,3 +244,38 @@ func TestSessionStoreRefresh(t *testing.T){
 		})
 	}
 }
+
+//тест с кражой, длинный обменяли а потом он пришел еще раз
+func TestSessionStoreRefreshReuse(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+	user := newSessionUser(t,ctx,adminPool,appPool,"session-reuse")
+	store := NewSessionStore(appPool)
+
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+
+	//первый с чистым обменом
+	_,newAccess := auth.NewToken()
+	_,newRefresh := auth.NewToken()
+	if _,err := store.Refresh(ctx,refreshHash,newAccess,newRefresh); err != nil{t.Fatalf("первый обмен: %v",err)}
+
+	//то же второй раз
+	_,thiefAccess := auth.NewToken()
+	_,thiefRefresh := auth.NewToken()
+	owner,err := store.Refresh(ctx,refreshHash,thiefAccess,thiefRefresh)
+	if !errors.Is(err,auth.ErrTokenReused){t.Fatalf("повтор: %v, хотя ErrTokenReused",err)}
+	if owner.Username != user.Username{t.Fatalf("овнер: %q, хотя %q",owner.Username,user.Username)}
+
+	//сессия закрыта для двоих
+	for _,hash := range [][]byte{accessHash,newAccess,thiefAccess}{
+		if _,err := store.FindUser(ctx,hash); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("короткий после повтора: %v, хотя ErrInvalidToken",err)}
+	}
+
+	_,err = store.Refresh(ctx,refreshHash,thiefAccess,thiefRefresh)
+	if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("3 раз: %v, хотя ErrInvalidToken",err)}
+}
