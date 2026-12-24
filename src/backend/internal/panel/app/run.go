@@ -31,6 +31,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		Hosts:hostStore,
 		LoginChecker:loginChecker,
 		LoginJournal:postgres.NewAuditStore(pool),
+		Sessions:postgres.NewSessionStore(pool),
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 

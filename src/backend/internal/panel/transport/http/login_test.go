@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"encoding/json"
+	"fmt"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -52,20 +55,32 @@ func sendLogin(handler http.Handler) *httptest.ResponseRecorder{
 	return w
 }
 
-//тру вход: 200, имя и роль в боди + аудит
+//тру вход: 200, имя/роль/токены в боди,хеши в дб + аудит
 func TestLoginSuccess(t *testing.T){
-	checker := fakeLoginChecker{user:users.User{Username:"admin",Role:users.RoleAdmin}}
+	checker := fakeLoginChecker{user:users.User{ID:"user-1",Username:"admin",Role:users.RoleAdmin}}
 	journal := &fakeLoginJournal{}
-	handler := login(checker,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	sessions := &fakeSessionStore{}
+	handler := login(checker,sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 
 	w := sendLogin(handler)
 	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusOK)}
-	//сравниваем ответ целиком, чтобы лишнее поле не проскочило
-	want := `{"username":"admin","role":"admin"}`
 
-	if got := w.Body.String(); got != want{t.Fatalf("ответ: %s, хотя %s",got,want)}
-	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
+	//токены каждый раз новые
+	//постоянно достаем
+	var got loginResponse
+	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
 	
+	//поровнание ответа что ыб не было проскока
+	want := fmt.Sprintf(`{"username":"admin","role":"admin","access_token":%q,"refresh_token":%q,"expires_in":300}`,got.AccessToken,got.RefreshToken)
+	if body := w.Body.String(); body != want{t.Fatalf("ответ: %s, хотя %s",body,want)}
+	//токены не должны осесть в кеше
+	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
+
+	//в дб ушли хеши ИМЕННО этих
+	session := []sessionRecord{{"user-1",auth.HashToken(got.AccessToken),auth.HashToken(got.RefreshToken)}}
+	if !reflect.DeepEqual(sessions.created,session){t.Fatalf("сессии: %+v, хотя %+v",sessions.created,session)}
+	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
+
 	record := loginRecord{"Admin","192.0.2.10",true}
 	if journal.records[0] != record{t.Fatalf("аудит: %+v, хотя %+v",journal.records[0],record)}
 }
@@ -94,7 +109,7 @@ func TestLoginFailure(t *testing.T){
 		t.Run(tt.name,func(t *testing.T){
 			checker := fakeLoginChecker{err:tt.checkErr}
 			journal := &fakeLoginJournal{err:tt.journalErr}
-			w := sendLogin(login(checker,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+			w := sendLogin(login(checker,&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 			if !slices.Equal(journal.records,tt.records){t.Fatalf("аудит: %+v, хотя %+v",journal.records,tt.records)}
@@ -106,7 +121,7 @@ func TestLoginFailure(t *testing.T){
 func TestLoginThrottle(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		journal := &fakeLoginJournal{}
-		handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+		handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 
 		for i:=range 5{
 			if w:= sendLogin(handler); w.Code != http.StatusUnauthorized{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,http.StatusUnauthorized)}
@@ -132,7 +147,7 @@ func TestLoginReturnsAttempt(t *testing.T){
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			handler := login(fakeLoginChecker{err:tt.err},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+			handler := login(fakeLoginChecker{err:tt.err},&fakeSessionStore{},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 			for i := range 10{if w:= sendLogin(handler); w.Code != tt.status{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,tt.status)}}
 		})
 	}
@@ -141,7 +156,7 @@ func TestLoginReturnsAttempt(t *testing.T){
 //если клиент отключен во время вейта ответа то добавляем его в аудит
 func TestLoginClientGone(t *testing.T){
 	journal := &fakeLoginJournal{}
-	handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 	ctx,cancel := context.WithCancel((t.Context()))
 	cancel()
 	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
@@ -192,6 +207,7 @@ func TestLoginRoute(t *testing.T){
 				Hosts:emptyHostStore{},
 				LoginChecker:fakeLoginChecker{},
 				LoginJournal:&fakeLoginJournal{},
+				Sessions:&fakeSessionStore{},
 			})
 			r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
 			r.Header.Set("Content-Type",tt.contentType)

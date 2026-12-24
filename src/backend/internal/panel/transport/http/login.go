@@ -33,6 +33,9 @@ type loginRequest struct{
 type loginResponse struct{
 	Username string `json:"username"`
 	Role users.Role `json:"role"`
+	AccessToken string `json:"access_token"`//короткий, с каждым запросом
+	RefreshToken string `json:"refresh_token"`//длинный, только для обмена
+	ExpiresIn int `json:"expires_in"`//сколько секунд живет короткий
 }
 
 //================================================================
@@ -47,7 +50,7 @@ func clientAddr(r *http.Request)(netip.Addr,error){
 
 //вход по имени и паролю
 //без записи в аудит не пропускаю вообще
-func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
+func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
 		var request loginRequest
 		if !readJSON(w,r,&request){return}
@@ -84,9 +87,22 @@ func login(checker LoginChecker,journal LoginJournal,limiter *auth.LoginLimiter,
 			if !success{http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
 			limiter.Success(addr.String())
 
-			body,err := json.Marshal(loginResponse{Username:user.Username,Role:user.Role})
+			accessToken,accessHash := auth.NewToken()
+			refreshToken,refreshHash := auth.NewToken()
+			if err := sessions.Create(ctx,user.ID,accessHash,refreshHash); err != nil{fail("создание сессии",err); return}
+
+			//#nosec G117 
+			//НЕ СТИРАТЬ ИНАЧЕ УПАДЕТ CI
+			body,err := json.Marshal(loginResponse{
+				Username:user.Username,
+				Role:user.Role,
+				AccessToken:accessToken,
+				RefreshToken:refreshToken,
+				ExpiresIn:int(auth.AccessTTL.Seconds()),
+			})
 			if err != nil{fail("подготовка ответа",err);return}
 			w.Header().Set("Content-Type","application/json")
+			w.Header().Set("Cache-Control","no-store") 
 			if _,err := w.Write(body); err != nil{logger.Error("отправка ответа","error",err,"request_id",RequestID(r.Context()))}
 		
 	}
