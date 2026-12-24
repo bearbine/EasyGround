@@ -1,0 +1,140 @@
+package app
+
+import(
+	"context"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"testing"
+	"time"
+	"encoding/json"
+	"io"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
+)
+
+const(
+	panelUser = "panel-test"
+	panelPassword = "only-for-panel-test"
+)
+func openPanelDB(t *testing.T,envName string) *pgxpool.Pool{
+	t.Helper()
+	url := os.Getenv(envName)
+	if url == "" && os.Getenv("CI") == "true"{t.Fatalf("нету %s",envName)}
+	if url == ""{t.Skipf("нету %s",envName)}
+
+	pool,err := postgres.Open(t.Context(),url)
+	if err != nil{t.Fatalf("подключение к тестовой: %v",err)}
+	t.Cleanup(pool.Close)
+
+	var name string
+
+	if err := pool.QueryRow(t.Context(),"SELECT current_database()").Scan(&name); err != nil{t.Fatalf("имя базы: %v",err)}
+	if name != "easyground_test"{t.Fatalf("нужна easyground_test, а не %s",name)}
+	return pool
+}
+//==================================
+
+//админ для входа
+func createPanelUser(t *testing.T,adminPool *pgxpool.Pool){
+	t.Helper()
+	hash,err := auth.HashPassword(panelPassword)
+	if err != nil{t.Fatalf("хеш пароля: %v",err)}
+	if _,err := postgres.NewUserStore(adminPool).Create(t.Context(),panelUser,hash,users.RoleAdmin); err != nil{t.Fatalf("создание юзера: %v",err)}
+
+	t.Cleanup(func(){
+		ctx,cancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cancel()
+		for _,query := range []string{
+			"DELETE FROM public.audit_log WHERE username = $1",
+			"DELETE FROM public.sessions WHERE user_id = (SELECT id FROM public.users WHERE username = $1)",
+			"DELETE FROM public.users WHERE username = $1",
+		}{
+			if _,err := adminPool.Exec(ctx,query,panelUser); err != nil{t.Errorf("очистка: %v",err)}
+		}
+	})
+}
+
+//запускает настоящую панель на свободном порту, ретурним ее адрес
+//после теста останавливает и ждем что она без ошибок вышла
+func startPanel(t *testing.T,databaseURL string) string{
+	t.Helper()
+	//порт 0 знаичт что система даст любой свободный
+	listener,err := net.Listen("tcp","127.0.0.1:0")
+	if err != nil{t.Fatalf("свободный порт: %v",err)}
+	addr := listener.Addr().String()
+	if err := listener.Close(); err != nil{t.Fatalf("освобождение порта: %v",err)}
+
+	ctx,cancel := context.WithCancel(context.Background())
+	done := make(chan error,1)
+	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL:databaseURL},slog.New(slog.DiscardHandler))}()
+	t.Cleanup(func(){
+		cancel()
+		select{
+		case err := <-done:
+			if err != nil{t.Errorf("остановка панели: %v",err)}
+		case <-time.After(10*time.Second):
+			t.Error("панель не остановилась")
+		}
+	})
+
+	//ждем пока начнет отвечать
+	for range 50{
+		if response,err := http.Get("http://"+addr+"/healthz"); err == nil{
+			_ = response.Body.Close()
+			return "http://"+addr
+		}
+		time.Sleep(100*time.Millisecond)
+	}
+	t.Fatal("панель не запустилась")
+	return ""
+}
+
+
+
+//настоящая панель с базой: вход, хост, обмен, выход
+func TestPanel(t *testing.T){
+	adminPool := openPanelDB(t,"TEST_DATABASE_URL")
+	openPanelDB(t,"TEST_APP_DATABASE_URL")
+	createPanelUser(t,adminPool)
+	url := startPanel(t,os.Getenv("TEST_APP_DATABASE_URL"))
+
+	//токены из последнего ответа
+	var tokens struct{
+		Access string `json:"access_token"`
+		Refresh string `json:"refresh_token"`
+	}
+	//шлет запрос и сверяет статус
+	send := func(step,method,path,token,body string,status int){
+		t.Helper()
+		r,err := http.NewRequestWithContext(t.Context(),method,url+path,strings.NewReader(body))
+		if err != nil{t.Fatalf("%s: %v",step,err)}
+		r.Header.Set("Content-Type","application/json")
+		if token != ""{r.Header.Set("Authorization","Bearer "+token)}
+		response,err := http.DefaultClient.Do(r)
+		if err != nil{t.Fatalf("%s: %v",step,err)}
+		defer response.Body.Close()
+		answer,err := io.ReadAll(response.Body)
+		if err != nil{t.Fatalf("%s: %v",step,err)}
+		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
+		if path == "/api/login" && status == 200 || path == "/api/refresh"{
+			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
+		}
+	}
+
+	send("без токена","GET","/api/hosts","","",401)
+	send("чужой пароль","POST","/api/login","",`{"username":"panel-test","password":"wrong-password-123"}`,401)
+	send("вход","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
+	send("хосты","GET","/api/hosts",tokens.Access,"",200)
+	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
+	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
+	send("выход","POST","/api/logout",tokens.Access,"",204)
+	send("хосты после выхода","GET","/api/hosts",tokens.Access,"",401)
+
+}

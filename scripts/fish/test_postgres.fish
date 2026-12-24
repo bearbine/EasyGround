@@ -20,5 +20,12 @@ set -l app_password (docker compose --env-file "$compose/.env" -f "$compose/comp
 or exit 1
 
 set -lx TEST_APP_DATABASE_URL "postgres://easyground_app:$app_password@127.0.0.1:5432/easyground_test?sslmode=disable"
+#по умолчанию тестим хранилище, а с первым словом app всю панель
+set -l package ./internal/panel/storage/postgres
+if test "$argv[1]" = app
+    set package ./internal/panel/app
+    set -e argv[1]
+end
+
 #стартуем тесты с переданным арг
-go -C "$root/src/backend" test -v -count=1 ./internal/panel/storage/postgres $argv
+go -C "$root/src/backend" test -v -count=1 $package $argv
