@@ -66,3 +66,30 @@ func TestAuditStoreAddLogin(t *testing.T){
 		})
 	}
 }
+
+//повтор длинного токена
+//в журнале будет видно, кого откуда
+func TestAuditStoreAddTokenReuse(t *testing.T){
+	ctx,cancel := context.WithTimeout(context.Background(),10*time.Second)
+	defer cancel()
+
+	//админ для чтения и очистки тестовых данных
+	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
+	//прикладная роль для теста хранилища
+	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+
+	addr := netip.MustParseAddr("198.51.100.1")
+	t.Cleanup(func(){
+		cleanupCtx,cleanupCancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cleanupCancel()
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE addr = $1",addr); err != nil{t.Errorf("удаление записей: %v",err)}
+	})
+	if err := NewAuditStore(appPool).AddTokenReuse(ctx,"audit-reuse",addr); err != nil{t.Fatalf("запись повтора: %v",err)}
+
+	var event,username string
+	var success bool
+	
+	err := adminPool.QueryRow(ctx,"SELECT event, success, username FROM public.audit_log WHERE addr = $1",addr).Scan(&event,&success,&username)
+	if err != nil{t.Fatalf("чтение записи: %v",err)}
+	if event != "token_reuse" || success || username != "audit-reuse"{t.Fatalf("получил %q %v %q, хотя token_reuse false audit-reuse",event,success,username)}
+}
