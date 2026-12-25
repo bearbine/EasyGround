@@ -64,7 +64,7 @@ func TestChangePassword(t *testing.T){
 				return
 			}
 			if ok,err := auth.VerifyPassword("new-password-123",store.hash); err != nil || !ok{t.Fatalf("хеш не от нового пароля: %t, %v",ok,err)}
-			if store.userID != "user-1" || !reflect.DeepEqual(store.accessHash,auth.HashToken("access-token")){t.Fatalf("юзер %q, сессия %x",store.userID,store.accessHash)}
+			if store.userID != "admin-1" || !reflect.DeepEqual(store.accessHash,auth.HashToken("access-token")){t.Fatalf("юзер %q, сессия %x",store.userID,store.accessHash)}
 		})
 	}
 }

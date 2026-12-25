@@ -5,11 +5,13 @@ import (
 	"testing"
 	"time"
 	"errors"
+	"net/netip"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 //=====================================
@@ -26,6 +28,7 @@ func newSessionUser(t *testing.T,ctx context.Context,adminPool,appPool *pgxpool.
 		for _,query := range []string{
 			"DELETE FROM public.session_tokens WHERE session_id IN (SELECT id FROM public.sessions WHERE user_id = $1::uuid)",
 			"DELETE FROM public.sessions WHERE user_id = $1::uuid",
+			"DELETE FROM public.audit_log WHERE username = (SELECT username FROM public.users WHERE id = $1::uuid)",
 			"DELETE FROM public.users WHERE id = $1::uuid",
 		}{
 			if _,err := adminPool.Exec(cleanupCtx,query,user.ID); err != nil{t.Errorf("очистка: %v",err)}
@@ -34,6 +37,9 @@ func newSessionUser(t *testing.T,ctx context.Context,adminPool,appPool *pgxpool.
 
 	return user
 }
+
+//от кого действие в тесте
+func testActor(user users.User) audit.Actor{return audit.Actor{ID:user.ID,Username:user.Username,Addr:netip.MustParseAddr("192.0.2.50")}}
 
 //новая сессия (два токена, у каждого свой вид и срок)
 func TestSessionStoreCreate(t *testing.T){

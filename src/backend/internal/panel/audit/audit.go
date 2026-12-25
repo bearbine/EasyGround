@@ -1,0 +1,25 @@
+package audit
+
+import (
+	"net/netip"
+)
+
+//кто делает действие и откуда
+type Actor struct{
+	ID string //UUID учетки
+	Username string///имя для аудита
+	Addr netip.Addr //адрес запроса
+}
+
+//вид события
+type Event string
+const(
+	UserCreate Event = "user_create" //создал учетку
+	UserDisable Event = "user_disable" //отключил
+	UserEnable Event = "user_enable" //включил обратно
+	PasswordReset Event = "password_reset" //выдал темповый вместо забытого
+	PasswordChange Event = "password_change" //сменил свой
+)
+
+//==============================================
+

@@ -7,10 +7,12 @@ import (
 	"testing"
 	"time"
 	"slices"
+	"net/netip"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5"
 )
 
 //корректный по формату хеш для вставок в тестах
@@ -184,7 +186,7 @@ func TestUserStoreCreateTemporary(t *testing.T){
 	permament := newSessionUser(t,ctx,adminPool,appPool,"temp-test-permanent")
 	if permament.TempPasswordUntil != nil{t.Fatalf("постоянный пароль получил срок: %v",permament.TempPasswordUntil)}
 
-	temporary,err := store.CreateTemporary(ctx,"temp-test-user",testPasswordHash,users.RoleUser)
+	temporary,err := store.CreateTemporary(ctx,testActor(permament),"temp-test-user",testPasswordHash,users.RoleUser)
 	if err != nil{t.Fatalf("создание с временным паролем: %v",err)}
 	defer func(){
 		if _,err := adminPool.Exec(ctx,"DELETE FROM public.sessions WHERE user_id = $1::uuid",temporary.ID); err != nil{t.Errorf("удаление тестовых сессий: %v",err)}
@@ -227,7 +229,7 @@ func TestUserStoreChangePassword(t *testing.T){
 
 	store := NewUserStore(appPool)
 	newHash := "$argon2id$new"
-	if err := store.ChangePassword(ctx,user.ID,newHash,phone); err != nil{t.Fatalf("смена пароля: %v",err)}
+	if err := store.ChangePassword(ctx,testActor(user),newHash,phone); err != nil{t.Fatalf("смена пароля: %v",err)}
 	
 	//пароль новый и постоянный
 	changed,hash,err := store.GetCredentials(ctx,"change-test-user")
@@ -261,18 +263,18 @@ func TestUserStoreSetDisabled(t *testing.T){
 		return found.DisabledAt
 	}
 
-	if err := store.SetDisabled(ctx,admin.ID,user.ID,true); err != nil{t.Fatalf("отключение: %v",err)}
+	if err := store.SetDisabled(ctx,testActor(admin),user.ID,true); err != nil{t.Fatalf("отключение: %v",err)}
 	first := disabledAt()
 	if first == nil{t.Fatal("учетка осталась активной")}
-	if err := store.SetDisabled(ctx,admin.ID,user.ID,true); err != nil{t.Fatalf("повторное отключение: %v",err)}
+	if err := store.SetDisabled(ctx,testActor(admin),user.ID,true); err != nil{t.Fatalf("повторное отключение: %v",err)}
 	if again := disabledAt(); again == nil || !again.Equal(*first){t.Fatalf("время отключения: %v, хотя %v",again,first)}
-	if err := store.SetDisabled(ctx,admin.ID,user.ID,false); err != nil{t.Fatalf("включение: %v",err)}
+	if err := store.SetDisabled(ctx,testActor(admin),user.ID,false); err != nil{t.Fatalf("включение: %v",err)}
 	if disabledAt() != nil{t.Fatal("учетка осталась отключенной")}
 	if _,err := sessions.FindUser(ctx,accessHash); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("старый токен: %v, хотя ErrInvalidToken",err)}
-	if err := store.SetDisabled(ctx,admin.ID,strings.ToUpper(admin.ID),true); !errors.Is(err,users.ErrSelfDisable){t.Fatalf("сам себя: %v, хотя ErrSelfDisable",err)}
+	if err := store.SetDisabled(ctx,testActor(admin),strings.ToUpper(admin.ID),true); !errors.Is(err,users.ErrSelfDisable){t.Fatalf("сам себя: %v, хотя ErrSelfDisable",err)}
 	
 	for _,id := range []string{"00000000-0000-0000-0000-000000000000","not-a-uuid"}{
-		if err := store.SetDisabled(ctx,admin.ID,id,true); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
+		if err := store.SetDisabled(ctx,testActor(admin),id,true); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
 	}
 }
 
@@ -286,8 +288,8 @@ func TestUserStoreSetDisabledRace(t *testing.T){
 
 	for range 20{
 		results := make(chan error,2)
-		go func(){results <- store.SetDisabled(ctx,first.ID,second.ID,true)}()
-		go func(){results <- store.SetDisabled(ctx,second.ID,first.ID,true)}()
+		go func(){results <- store.SetDisabled(ctx,testActor(first),second.ID,true)}()
+		go func(){results <- store.SetDisabled(ctx,testActor(second),first.ID,true)}()
 
 		failed := 0
 		for range 2{
@@ -314,16 +316,58 @@ func TestUserStoreResetPassword(t *testing.T){
 	
 	store := NewUserStore(appPool)
 	newHash := "$argon2id$reset"
-	if err := store.ResetPassword(ctx,admin.ID,user.ID,newHash); err != nil{t.Fatalf("сброс пароля: %v",err)}
+	if err := store.ResetPassword(ctx,testActor(admin),user.ID,newHash); err != nil{t.Fatalf("сброс пароля: %v",err)}
 	changed,hash,err := store.GetCredentials(ctx,"reset-test-user")
 	if err != nil{t.Fatalf("получение учетки: %v",err)}
 	if hash != newHash{t.Fatalf("хеш: %q, хотя %q",hash,newHash)}
 	if changed.TempPasswordUntil == nil{t.Fatal("пароль не стал темповым")}
 	if left := time.Until(*changed.TempPasswordUntil); (left-auth.TempPasswordTTL).Abs() > time.Minute{t.Fatalf("срок: %v, хотя %v",left,auth.TempPasswordTTL)}
 	if _,err := sessions.FindUser(ctx,accessHash); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("старый токен: %v, хотя ErrInvalidToken",err)}
-	if err := store.ResetPassword(ctx,admin.ID,strings.ToUpper(admin.ID),newHash); !errors.Is(err,users.ErrSelfReset){t.Fatalf("сам себе: %v, хотя ErrSelfReset",err)}
+	if err := store.ResetPassword(ctx,testActor(admin),strings.ToUpper(admin.ID),newHash); !errors.Is(err,users.ErrSelfReset){t.Fatalf("сам себе: %v, хотя ErrSelfReset",err)}
 
 	for _,id := range []string{"00000000-0000-0000-0000-000000000000","not-a-uuid"}{
-		if err := store.ResetPassword(ctx,admin.ID,id,newHash); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
+		if err := store.ResetPassword(ctx,testActor(admin),id,newHash); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
 	}
+}
+
+//действия с учетками
+//без записи в аудит
+func TestUserStoreAudit(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	admin := newSessionUser(t,ctx,adminPool,appPool,"audit-act-admin")
+	store := NewUserStore(appPool)
+	actor := testActor(admin)
+
+	user,err := store.CreateTemporary(ctx,actor,"audit-act-user",testPasswordHash,users.RoleUser)
+	if err != nil{t.Fatalf("создание: %v",err)}
+	t.Cleanup(func(){
+		cleanupCtx,cancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cancel()
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.users WHERE id = $1::uuid",user.ID); err != nil{t.Errorf("удаление юзера: %v",err)}
+	})
+	if err := store.SetDisabled(ctx,actor,user.ID,true); err != nil{t.Fatalf("отключение: %v",err)}
+	if err := store.SetDisabled(ctx,actor,user.ID,true); err != nil{t.Fatalf("повтор: %v",err)}
+	if err := store.SetDisabled(ctx,actor,user.ID,false); err != nil{t.Fatalf("включение: %v",err)}
+	if err := store.ResetPassword(ctx,actor,user.ID,"$argon2id$reset"); err != nil{t.Fatalf("сброс: %v",err)}
+	if err := store.ChangePassword(ctx,actor,"$argon2id$own",nil); err != nil{t.Fatalf("смена своего: %v",err)}
+
+	broken := actor
+	broken.Addr = netip.Addr{}
+	if err := store.SetDisabled(ctx,broken,user.ID,true); err == nil{t.Fatal("отключил без записи в журнал")}
+	found,_,err := store.GetCredentials(ctx,"audit-act-user")
+	if err != nil{t.Fatalf("получение учетки: %v",err)}
+	if found.DisabledAt != nil{t.Fatal("журнал не записался, а учетка отключена")}
+
+	rows,err := adminPool.Query(ctx,"SELECT event || ' ' || target FROM public.audit_log WHERE username = $1 AND addr = $2 AND success ORDER BY id",admin.Username,actor.Addr)
+	if err != nil{t.Fatalf("чтение журнала: %v",err)}
+	got,err := pgx.CollectRows(rows,pgx.RowTo[string])
+	if err != nil{t.Fatalf("чтение журнала: %v",err)}
+	want := []string{
+		"user_create audit-act-user",
+		"user_disable audit-act-user",
+		"user_enable audit-act-user",
+		"password_reset audit-act-user",
+		"password_change audit-act-admin",
+	}
+	if !slices.Equal(got,want){t.Fatalf("журнал: %q, хотя %q",got,want)}
 }

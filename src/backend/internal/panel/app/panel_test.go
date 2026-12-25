@@ -167,4 +167,7 @@ func TestPanel(t *testing.T){
 	send("вход с выданным паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+tokens.Password+`"}`,200)
 	send("снова просит сменить","GET","/api/hosts",tokens.Access,"",403)
 
+	var events string
+	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение журнала: %v",err)}
+	if want := "user_create panel-newcomer, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("журнал: %s, хотя %s",events,want)}
 }

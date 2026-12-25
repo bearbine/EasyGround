@@ -10,6 +10,7 @@ import(
 	
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"	
 )
 
 //вместо базы
@@ -25,30 +26,29 @@ type fakeUserStore struct{
 
 func(s *fakeUserStore) List(ctx context.Context)([]users.User,error){return s.list,s.err}
 
-//запоминает хеш, другое ретурнит
-func(s *fakeUserStore) CreateTemporary(ctx context.Context,username string,passwordHash string,role users.Role)(users.User,error){
+func(s *fakeUserStore) CreateTemporary(ctx context.Context,actor audit.Actor,username string,passwordHash string,role users.Role)(users.User,error){
 	if s.err != nil{return users.User{},s.err}
 	s.hash = passwordHash
 
 	return users.User{ID:"1",Username:username,Role:role},nil
 }
 
-func (s *fakeUserStore) ChangePassword(ctx context.Context,userID string,passwordHash string, accessHash []byte) error{
+func (s *fakeUserStore) ChangePassword(ctx context.Context,actor audit.Actor,passwordHash string, accessHash []byte) error{
 	if s.err != nil{return s.err}
-	s.userID,s.hash,s.accessHash = userID,passwordHash,accessHash
+	s.userID,s.hash,s.accessHash = actor.ID,passwordHash,accessHash
 	return nil
 }
 
-func(s *fakeUserStore) SetDisabled(ctx context.Context,actorID string, userID string, disabled bool) error{
+func(s *fakeUserStore) SetDisabled(ctx context.Context,actor audit.Actor, userID string, disabled bool) error{
 	if s.err != nil{return s.err}
-	s.actorID,s.userID,s.disabled = actorID,userID,disabled
+	s.actorID,s.userID,s.disabled = actor.ID,userID,disabled
 	return nil
 }
 
-func(s *fakeUserStore) ResetPassword(ctx context.Context,actorID string,userID string,passwordHash string) error{
+func(s *fakeUserStore) ResetPassword(ctx context.Context,actor audit.Actor,userID string,passwordHash string) error{
 	if s.err != nil{return s.err}
-	s.actorID,s.userID,s.hash = actorID,userID,passwordHash
-	return nil	
+	s.actorID,s.userID,s.hash = actor.ID,userID,passwordHash
+	return nil
 }
 
 //======================================================================================

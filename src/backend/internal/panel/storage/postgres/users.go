@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 	"slices"
+	"time"
 
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -22,28 +23,40 @@ const usernameUniqueConstraint = "users_username_key"
 
 //читаем и создаем учетки через общий пул связи
 type UserStore struct{pool *pgxpool.Pool}
+
+//пул или транзакция
+type queryRower interface{QueryRow(ctx context.Context,sql string, args ...any) pgx.Row}
 //=========================================================
 //использую уже открытый пул
 func NewUserStore(pool *pgxpool.Pool) *UserStore{return &UserStore{pool:pool}}
 
 //создаю учетку с готовым хешем пароля постоянного
-func (s *UserStore) Create(ctx context.Context, username string, passwordHash string, role users.Role)(users.User,error){return s.create(ctx,username,passwordHash,role,nil)}
+func (s *UserStore) Create(ctx context.Context, username string, passwordHash string, role users.Role)(users.User,error){return create(ctx,s.pool,username,passwordHash,role,nil)}
 
 //создаю учетку с готовым хешем пароля временного
 //auth.TempPasswordTTL
-func (s *UserStore) CreateTemporary(ctx context.Context,username string,passwordHash string,role users.Role)(users.User,error){
+func (s *UserStore) CreateTemporary(ctx context.Context,actor audit.Actor,username string,passwordHash string,role users.Role)(users.User,error){
 	ttl := auth.TempPasswordTTL
-	return s.create(ctx,username,passwordHash,role,&ttl)
+	var user users.User
+	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		var err error
+		user,err = create(ctx,tx,username,passwordHash,role,&ttl)
+		if err != nil{return err}
+
+		return addAudit(ctx,tx,actor,audit.UserCreate,user.Username)
+	})
+	if err != nil{return users.User{},err}
+	return user,nil
 }
 //ttl nil = срока нема, в базе будет null
-func (s *UserStore) create(ctx context.Context,username string,passwordHash string,role users.Role,ttl *time.Duration)(users.User,error){
+func create(ctx context.Context,db queryRower,username string,passwordHash string,role users.Role,ttl *time.Duration)(users.User,error){
 	username,err := users.NormalizeUsername(username)
 	if err != nil{return users.User{},err}
 	if _,err := users.ParseRole(string(role)); err != nil{return users.User{},err}
 	// роль это строка, туда можно засунуть рута. проверка выше
 
 	var user users.User
-		err = s.pool.QueryRow(ctx,`
+		err = db.QueryRow(ctx,`
 		INSERT INTO public.users (username, password_hash, role, temp_password_until)
 		VALUES ($1, $2, $3, now() + $4::interval)
 		RETURNING id::text, username, role, created_at, disabled_at, temp_password_until
@@ -92,13 +105,13 @@ func (s*UserStore) List(ctx context.Context)([]users.User,error){
 
 //новый постоянный пароль
 //закроет все сессии кроме той на ком вызвали
-func (s *UserStore) ChangePassword(ctx context.Context,userID string, passwordHash string, accessHash []byte) error{
+func (s *UserStore) ChangePassword(ctx context.Context,actor audit.Actor, passwordHash string, accessHash []byte) error{
 	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
 		_,err := tx.Exec(ctx,`
 			UPDATE public.users
 			SET password_hash = $2, temp_password_until = NULL
 			WHERE id = $1::uuid
-		`,userID,passwordHash)
+		`,actor.ID,passwordHash)
 		if err != nil{return err}
 
 		_,err = tx.Exec(ctx,`
@@ -106,8 +119,9 @@ func (s *UserStore) ChangePassword(ctx context.Context,userID string, passwordHa
 			SET closed_at = now()
 			WHERE user_id = $1::uuid AND closed_at IS NULL
 				AND id IS DISTINCT FROM (SELECT session_id FROM public.session_tokens WHERE hash = $2)
-		`,userID,accessHash)
-		return err
+		`,actor.ID,accessHash)
+		if err != nil{return err}
+		return addAudit(ctx,tx,actor,audit.PasswordChange,actor.Username)
 	})
 	if err != nil{return fmt.Errorf("смена пароля: %w",err)}
 	return nil
@@ -116,10 +130,10 @@ func (s *UserStore) ChangePassword(ctx context.Context,userID string, passwordHa
 //админ отключает или включает другую учетку
 //сессии закрываю в обе стороны
 // после включение старые токены не должны ожить
-func (s *UserStore) SetDisabled(ctx context.Context,actorID string,userID string,disabled bool) error{
+func (s *UserStore) SetDisabled(ctx context.Context,actor audit.Actor,userID string,disabled bool) error{
 	userID,err := hosts.NormalizeID(userID)
 	if err != nil{return users.ErrNotFound}
-	if userID == actorID{return users.ErrSelfDisable}
+	if userID == actor.ID{return users.ErrSelfDisable}
 
 	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
 		//запираю обе учетки до конца транзакции
@@ -131,27 +145,32 @@ func (s *UserStore) SetDisabled(ctx context.Context,actorID string,userID string
 			WHERE id = $1::uuid OR (id = $2::uuid AND disabled_at IS NULL)
 			ORDER BY id
 			FOR UPDATE
-		`,userID,actorID)
+		`,userID,actor.ID)
 		if err != nil{return err}
 		ids,err := pgx.CollectRows(rows,pgx.RowTo[string])
 		if err != nil{return err}
-		if !slices.Contains(ids,actorID){return users.ErrActorDisabled}
+		if !slices.Contains(ids,actor.ID){return users.ErrActorDisabled}
 		if !slices.Contains(ids,userID){return users.ErrNotFound}
 
-		result,err := tx.Exec(ctx,`
+		var username string
+		err = tx.QueryRow(ctx,`
 			UPDATE public.users
 			SET disabled_at = CASE WHEN $2 THEN now() END
 			WHERE id = $1::uuid AND (disabled_at IS NULL) = $2
-		`,userID,disabled)
+			RETURNING username
+		`,userID,disabled).Scan(&username)
+		if errors.Is(err,pgx.ErrNoRows){return nil}
 		if err != nil{return err}
-		if result.RowsAffected() == 0{return nil}
 
 		_,err = tx.Exec(ctx,`
 			UPDATE public.sessions
 			SET closed_at = now()
 			WHERE user_id = $1::uuid AND closed_at IS NULL
 		`,userID)
-		return err
+		if err != nil{return err}
+		event := audit.UserEnable
+		if disabled{event = audit.UserDisable}
+		return addAudit(ctx,tx,actor,event,username)
 	})
 	if err != nil{return fmt.Errorf("отключение юзера: %w",err)}
 	return nil
@@ -159,26 +178,29 @@ func (s *UserStore) SetDisabled(ctx context.Context,actorID string,userID string
 
 //админ выдает темп пароль вместо забытого
 //все сессии клосед
-func (s *UserStore) ResetPassword(ctx context.Context,actorID string, userID string, passwordHash string) error{
+func (s *UserStore) ResetPassword(ctx context.Context,actor audit.Actor, userID string, passwordHash string) error{
 	userID, err := hosts.NormalizeID(userID)
 	if err != nil{return users.ErrNotFound}
-	if userID == actorID{return users.ErrSelfReset}
+	if userID == actor.ID{return users.ErrSelfReset}
 
 	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
-		result,err := tx.Exec(ctx,`
+		var username string
+		err := tx.QueryRow(ctx,`
 			UPDATE public.users
 			SET password_hash = $2, temp_password_until = now() + $3::interval
 			WHERE id = $1::uuid
-		`,userID,passwordHash,auth.TempPasswordTTL)
+			RETURNING username
+		`,userID,passwordHash,auth.TempPasswordTTL).Scan(&username)
+		if errors.Is(err,pgx.ErrNoRows){return users.ErrNotFound}
 		if err != nil{return err}
-		if result.RowsAffected() == 0{return users.ErrNotFound}
 
 		_,err = tx.Exec(ctx,`
 			UPDATE public.sessions
 			SET closed_at = now()
 			WHERE user_id = $1::uuid AND closed_at IS NULL
 		`,userID)
-		return err
+		if err != nil{return err}
+		return addAudit(ctx,tx,actor,audit.PasswordReset,username)
 	})
 	if err != nil{return fmt.Errorf("сброс пароля: %w",err)}
 

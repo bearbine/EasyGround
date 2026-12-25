@@ -9,17 +9,18 @@ import(
 	"errors"	
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"	
 )
 
 //учетки панели
 //postgres.UserStore
 type UserStore interface{
 	List(ctx context.Context)([]users.User,error)
-	CreateTemporary(ctx context.Context,username string,passwordHash string, role users.Role)(users.User,error)
-	ChangePassword(ctx context.Context, userID string,passwordHash string, accessHash []byte) error
-	SetDisabled(ctx context.Context, actorID string, userID string, disabled bool) error
-	ResetPassword(ctx context.Context,actorID string, userID string, passwordHash string) error
+	CreateTemporary(ctx context.Context,actor audit.Actor,username string,passwordHash string, role users.Role)(users.User,error)
+	ChangePassword(ctx context.Context, actor audit.Actor,passwordHash string, accessHash []byte) error
+	SetDisabled(ctx context.Context, actor audit.Actor, userID string, disabled bool) error
+	ResetPassword(ctx context.Context,actor audit.Actor, userID string, passwordHash string) error
 }
 
 //реквест на создание от админа
@@ -85,7 +86,7 @@ func createUser(store UserStore,logger *slog.Logger) http.HandlerFunc{
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		user,err := store.CreateTemporary(ctx,request.Username,hash,request.Role)
+		user,err := store.CreateTemporary(ctx,currentActor(r),request.Username,hash,request.Role)
 		switch{
 		case errors.Is(err,users.ErrInvalidUsername),errors.Is(err,users.ErrInvalidRole):
 			http.Error(w,err.Error(),http.StatusBadRequest)
@@ -108,7 +109,7 @@ func setUserDisabled(store UserStore,logger *slog.Logger,disabled bool) http.Han
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		err := store.SetDisabled(ctx,currentUser(r.Context()).ID,r.PathValue("id"),disabled)
+		err := store.SetDisabled(ctx,currentActor(r),r.PathValue("id"),disabled)
 		switch{
 		case errors.Is(err,users.ErrActorDisabled):
 			unauthorized(w)
@@ -140,7 +141,7 @@ func resetPassword(store UserStore,logger *slog.Logger) http.HandlerFunc{
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		err = store.ResetPassword(ctx,currentUser(r.Context()).ID,r.PathValue("id"),hash)
+		err = store.ResetPassword(ctx,currentActor(r),r.PathValue("id"),hash)
 		switch{
 			case errors.Is(err,users.ErrNotFound):
 				http.Error(w,err.Error(),http.StatusNotFound)

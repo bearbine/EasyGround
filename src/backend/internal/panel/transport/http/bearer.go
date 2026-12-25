@@ -10,6 +10,7 @@ import(
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 type userKey struct{} //ключ юзера в контексте
@@ -27,6 +28,14 @@ func bearerToken(r *http.Request)(string,bool){
 func currentUser(ctx context.Context) users.User{
 	user,_ := ctx.Value(userKey{}).(users.User)
 	return user
+}
+
+//кто и откуда
+func currentActor(r *http.Request) audit.Actor{
+	user := currentUser(r.Context())
+	addr,_ := clientAddr(r)
+
+	return audit.Actor{ID:user.ID,Username:user.Username,Addr:addr}
 }
 
 //отказ
