@@ -10,6 +10,7 @@ import (
 	"errors"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 //храним список хостов, который нужно ретурнить в тесте
@@ -29,7 +30,7 @@ func (s hostStoreStub) List(ctx context.Context,limit int,offset int)([]hosts.Ho
 	return s.items,s.err
 }
 //поведение создания задается отдельно в каждом месте
-func (s hostStoreStub) Create(ctx context.Context,name string)(hosts.Host,error){
+func (s hostStoreStub) Create(ctx context.Context,actor audit.Actor,name string)(hosts.Host,error){
 	if s.createFn == nil {panic("неожиданный вызов Create у hostStoreStub")}
 	return s.createFn(ctx,name)
 }
@@ -39,12 +40,12 @@ func (s hostStoreStub) Get(ctx context.Context,id string)(hosts.Host,error){
 	return s.getFn(ctx,id)
 }
 //поведение переименования задается отдельно в каждом месте
-func (s hostStoreStub) Rename(ctx context.Context,id string,name string)(hosts.Host,error){
+func (s hostStoreStub) Rename(ctx context.Context,actor audit.Actor,id string,name string)(hosts.Host,error){
 	if s.renameFn == nil {panic("неожиданный вызов Rename у hostStoreStub")}
 	return s.renameFn(ctx,id,name)
 }
 //поведение удаления задается отдельно в каждом месте
-func (s hostStoreStub) Delete(ctx context.Context,id string)error{
+func (s hostStoreStub) Delete(ctx context.Context,actor audit.Actor,id string)error{
 	if s.deleteFn == nil {panic("неожиданный вызов Delete у hostStoreStub")}
 	return s.deleteFn(ctx,id)
 	

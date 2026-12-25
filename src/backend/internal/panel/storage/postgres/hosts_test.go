@@ -8,6 +8,7 @@ import (
 	"errors"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 //=========================
 func TestHostStoreList(t*testing.T){
@@ -54,7 +55,7 @@ func TestHostStoreCreate(t *testing.T){
 
 	//создаем хост
 	store := NewHostStore(appPool)
-	host,err := store.Create(ctx,"  integration-test-host")
+	host,err := store.Create(ctx,hostActor,"  integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 	//удаляем только запись созданную ТОЛЬКО ТУТ
 	defer func(){
@@ -82,7 +83,7 @@ func TestHostStoreGet(t *testing.T){
 
 	//создаем хост
 	store := NewHostStore(appPool)
-	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
+	host,err := NewHostStore(adminPool).Create(ctx,hostActor,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
@@ -119,7 +120,7 @@ func TestHostStoreRename(t *testing.T){
 
 	//создаем хост
 	store := NewHostStore(appPool)
-	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
+	host,err := NewHostStore(adminPool).Create(ctx,hostActor,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
@@ -130,7 +131,7 @@ func TestHostStoreRename(t *testing.T){
 	}()
 
 	//меняем название с удалением пробелов по краям
-	got,err := store.Rename(ctx,host.ID,"  renamed-host  ")
+	got,err := store.Rename(ctx,hostActor,host.ID,"  renamed-host  ")
 	if err != nil {t.Fatalf("переименование хоста: %v",err)}
 
 	if got.ID != host.ID{t.Fatalf("ID:получил %q, хотя %q",got.ID,host.ID)}
@@ -146,12 +147,12 @@ func TestHostStoreRename(t *testing.T){
 	if savedName != "renamed-host"{t.Fatalf("Name в базе:получил %q, хотя %q",savedName,"renamed-host")}
 
 	t.Run("invalid_id",func(t *testing.T){
-		_,err := store.Rename(ctx,"not-a-uuid","other-name")
+		_,err := store.Rename(ctx,hostActor,"not-a-uuid","other-name")
 		if !errors.Is(err,hosts.ErrInvalidID){t.Fatalf("ошибка: получил %v, хотя %v",err,hosts.ErrInvalidID)}
 	})
 
 	t.Run("invalid_name",func(t *testing.T){
-		_,err := store.Rename(ctx,host.ID,"   ")
+		_,err := store.Rename(ctx,hostActor,host.ID,"   ")
 		if !errors.Is(err,hosts.ErrInvalidName){t.Fatalf("ошибка:получил %v, хотя %v",err,hosts.ErrInvalidName)}
 	})
 	//после неправильных запросов название должно сохраниться
@@ -163,7 +164,7 @@ func TestHostStoreRename(t *testing.T){
 		_,err := adminPool.Exec(ctx,"DELETE FROM public.hosts WHERE id = $1::uuid",host.ID)
 		if err != nil {t.Fatalf("удаление тестового хоста:%v",err)}
 
-		_,err = store.Rename(ctx,host.ID,"other-name")
+		_,err = store.Rename(ctx,hostActor,host.ID,"other-name")
 		if !errors.Is(err,hosts.ErrNotFound){t.Fatalf("ошибка:получил %v, хотя %v",err,hosts.ErrNotFound)}
 	})
 }
@@ -173,7 +174,7 @@ func TestHostStoreDelete(t *testing.T){
 
 	//создаем хост
 	store := NewHostStore(appPool)
-	host,err := NewHostStore(adminPool).Create(ctx,"integration-test-host")
+	host,err := NewHostStore(adminPool).Create(ctx,hostActor,"integration-test-host")
 	if err != nil {t.Fatalf("создание тестового хоста: %v",err)}
 
 	//удаляем только запись созданную ТОЛЬКО ТУТ
@@ -184,7 +185,7 @@ func TestHostStoreDelete(t *testing.T){
 	}()
 
 	t.Run("invalid_id",func(t *testing.T){
-		err := store.Delete(ctx,"not-a-uuid")
+		err := store.Delete(ctx,hostActor,"not-a-uuid")
 		if !errors.Is(err,hosts.ErrInvalidID){t.Fatalf("ошибка:получил %v, хотя %v",err,hosts.ErrInvalidID)}
 	})
 
@@ -192,12 +193,12 @@ func TestHostStoreDelete(t *testing.T){
 	if _,err := store.Get(ctx,host.ID); err != nil{t.Fatalf("получение хоста: %v",err)}
 
 	//удаляем хост и проверяем что записи больше нет
-	if err := store.Delete(ctx,host.ID); err != nil{t.Fatalf("удаление хоста: %v",err)}
+	if err := store.Delete(ctx,hostActor,host.ID); err != nil{t.Fatalf("удаление хоста: %v",err)}
 	_,err = store.Get(ctx,host.ID)
 	if !errors.Is(err,hosts.ErrNotFound){t.Fatalf("ошибка:получил %v, хотя %v",err,hosts.ErrNotFound)}
 
 	t.Run("not_found",func(t *testing.T){
-		err := store.Delete(ctx,host.ID)
+		err := store.Delete(ctx,hostActor,host.ID)
 		if !errors.Is(err,hosts.ErrNotFound){t.Fatalf("ошибка:получил %v, хотя %v",err,hosts.ErrNotFound)}
 	})
 }
@@ -258,4 +259,28 @@ func TestHostStoreListPagination(t *testing.T){
 	emptyPage,err := store.List(ctx,2,existingCount+3)
 	if err != nil {t.Fatalf("получение пустой страницы: %v",err)}
 	if len(emptyPage) != 0{t.Fatalf("размер пустой страницы:получил %d, хотя 0",len(emptyPage))}
+}
+
+//действия с хостами попадают в аудит
+func TestHostStoreAudit(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	store := NewHostStore(appPool)
+
+	host,err := store.Create(ctx,hostActor,"audit-host")
+	if err != nil{t.Fatalf("создание: %v",err)}
+	if _,err := store.Rename(ctx,hostActor,host.ID,"audit-host-2"); err != nil{t.Fatalf("переименование: %v",err)}
+	if err := store.Delete(ctx,hostActor,host.ID); err != nil{t.Fatalf("удаление: %v",err)}
+	//не сказали, кто это: журнал не примет, хоста быть не должно
+	if _,err := store.Create(ctx,audit.Actor{},"audit-host"); err == nil{t.Fatal("создал без записи в аудит")}
+
+	var events string
+	var left int
+	err = adminPool.QueryRow(ctx,`
+		SELECT string_agg(event || ' ' || target, ', ' ORDER BY id), (SELECT count(*) FROM public.hosts WHERE name = 'audit-host')
+		FROM public.audit_log
+		WHERE username = $1
+	`,hostActor.Username).Scan(&events,&left)
+	if err != nil{t.Fatalf("чтение аудита: %v",err)}
+	if want := "host_create audit-host, host_rename audit-host стал audit-host-2, host_delete audit-host-2"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+	if left != 0{t.Fatal("аудит не записался, а хост появился")}
 }

@@ -19,6 +19,9 @@ const(
 	UserEnable Event = "user_enable" //включил обратно
 	PasswordReset Event = "password_reset" //выдал темповый вместо забытого
 	PasswordChange Event = "password_change" //сменил свой
+	HostCreate Event = "host_create"// добавил хост
+	HostRename Event = "host_rename"//переименовал
+	HostDelete Event = "host_delete"//удалил
 )
 
 //==============================================

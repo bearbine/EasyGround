@@ -5,9 +5,14 @@ import(
 	"testing"
 	"context"
 	"time"
+	"net/netip"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
+
+//кто делает действия с хостами в тестах
+var hostActor = audit.Actor{Username:"test-host-admin",Addr:netip.MustParseAddr("192.0.2.60")}
 
 //=====================================
 // получаем строку подключение к тестдб 
@@ -59,5 +64,11 @@ func testDB(t *testing.T)(context.Context, *pgxpool.Pool,*pgxpool.Pool){
 
 	adminPool := openTestDB(t,ctx,"TEST_DATABASE_URL","easyground_admin")
 	appPool := openTestDB(t,ctx,"TEST_APP_DATABASE_URL","easyground_app")
+
+	t.Cleanup(func(){
+		cleanupCtx,cancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cancel()
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE username = $1",hostActor.Username); err != nil{t.Errorf("очистка журнала: %v",err)}
+	})
 	return ctx,adminPool,appPool
 }

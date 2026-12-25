@@ -12,6 +12,7 @@ import (
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 //подменя хранилища
 type emptyHostStore struct{}
@@ -19,13 +20,13 @@ type emptyHostStore struct{}
 //тест маршрутов не требует постгре
 func (emptyHostStore) List(ctx context.Context,limit int,offset int)([]hosts.Host,error){return []hosts.Host{},nil}
 //эта подмена исполдьзуется только для проверки чтения
-func (emptyHostStore) Create(ctx context.Context,name string)(hosts.Host,error){panic("неожиданный вызов Create у emptyHostStore")}
+func (emptyHostStore) Create(ctx context.Context,actor audit.Actor,name string)(hosts.Host,error){panic("неожиданный вызов Create у emptyHostStore")}
 //получение одного хоста в этой подмене не предусмотрено
 func (emptyHostStore) Get(ctx context.Context,id string)(hosts.Host,error){panic("неожиданный вызов Get у emptyHostStore")}
 //переименование в этой подмене не предусмотрено
-func (emptyHostStore) Rename(ctx context.Context,id string,name string)(hosts.Host,error){panic("вызов Rename у emptyHostStore")}
+func (emptyHostStore) Rename(ctx context.Context,actor audit.Actor,id string,name string)(hosts.Host,error){panic("вызов Rename у emptyHostStore")}
 //удаление в этой подменне не предустромено
-func (emptyHostStore) Delete(ctx context.Context,id string)error{panic("неожиданный вызов Delete у emptyHostStore")}
+func (emptyHostStore) Delete(ctx context.Context,actor audit.Actor,id string)error{panic("неожиданный вызов Delete у emptyHostStore")}
 //проверяет маршруты через тот же обработчик
 //котоырй потом подключи к хттпсерверу
 

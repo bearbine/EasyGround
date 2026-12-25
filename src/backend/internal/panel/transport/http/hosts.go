@@ -2,14 +2,16 @@ package httptransport
 
 import (
 	"context"
-	"time"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
-	"errors"
+	"time"
 
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 )
+
 //описываем данные запроса на создание хоста
 type createHostRequest struct {Name string `json:"name"`}
 //описываем возможность получить список хостов
@@ -21,15 +23,15 @@ type hostResponse struct{
 	CreatedAt time.Time `json:"created_at"`
 }
 //описываем возможность создать хост
-type HostCreator interface {Create(ctx context.Context,name string)(hosts.Host,error)}
+type HostCreator interface {Create(ctx context.Context,actor audit.Actor,name string)(hosts.Host,error)}
 //описываем возможность получить один хост
 type HostGetter interface {Get(ctx context.Context,id string)(hosts.Host,error)}
 //описываем возможность переименовать хост
-type HostRenamer interface {Rename(ctx context.Context,id string,name string)(hosts.Host,error)}
+type HostRenamer interface {Rename(ctx context.Context,actor audit.Actor,id string,name string)(hosts.Host,error)}
 //описываем данные запроса на переименование хоста
 type renameHostRequest struct {Name string `json:"name"`}
 //описываем возхможность удалить запись хоста
-type HostDeleter interface {Delete(ctx context.Context,id string)error}
+type HostDeleter interface {Delete(ctx context.Context,actor audit.Actor,id string)error}
 //ообьединяем возможности хранилища для маршрутизатора
 type HostStore interface{
 	HostLister
@@ -92,7 +94,7 @@ func createHost(store HostCreator,logger *slog.Logger) http.HandlerFunc{
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		host,err := store.Create(ctx,request.Name)
+		host,err := store.Create(ctx,currentActor(r),request.Name)
 		if errors.Is(err,hosts.ErrInvalidName){
 			http.Error(w,"некоррект название хоста",http.StatusBadRequest)
 			return
@@ -164,7 +166,7 @@ func renameHost(store HostRenamer,logger *slog.Logger) http.HandlerFunc{
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		host,err := store.Rename(ctx,r.PathValue("id"),request.Name)
+		host,err := store.Rename(ctx,currentActor(r),r.PathValue("id"),request.Name)
 		if errors.Is(err,hosts.ErrInvalidID){http.Error(w,"некорректный ID хоста",http.StatusBadRequest); return}
 		if errors.Is(err,hosts.ErrInvalidName){http.Error(w,"некорректное название хоста",http.StatusBadRequest);return}
 		if errors.Is(err,hosts.ErrNotFound){http.Error(w,"хост не найден",http.StatusNotFound);return}
@@ -199,7 +201,7 @@ func deleteHost(store HostDeleter,logger *slog.Logger) http.HandlerFunc{
 		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
 		defer cancel()
 
-		err := store.Delete(ctx,r.PathValue("id"))
+		err := store.Delete(ctx,currentActor(r),r.PathValue("id"))
 		if errors.Is(err,hosts.ErrInvalidID){http.Error(w,"некорректный ID хоста",http.StatusBadRequest);return}
 		if errors.Is(err,hosts.ErrNotFound){http.Error(w,"хост не найден",http.StatusNotFound); return}
 		if err != nil{
