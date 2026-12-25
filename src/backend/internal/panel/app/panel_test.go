@@ -128,7 +128,7 @@ func TestPanel(t *testing.T){
 		answer,err := io.ReadAll(response.Body)
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
-		if path == "/api/login" && status == 200 || path == "/api/refresh" || status == 201{
+		if path == "/api/login" && status == 200 || path == "/api/refresh" || status == 201 || strings.HasSuffix(path,"/password") && status == 200{
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
 		}
 	}
@@ -140,10 +140,9 @@ func TestPanel(t *testing.T){
 	send("юзеры","GET","/api/users",tokens.Access,"",200)
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
-		send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)
+	send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)
 	send("выход","POST","/api/logout",tokens.Access,"",204)
 	send("хосты после выхода","GET","/api/hosts",tokens.Access,"",401)
-
 	temp,fresh := tokens.Password,tokens.Password+"-new"
 	send("вход с темповым","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
 	other := tokens.Access//первая сессия, смена должна ее закрыть
@@ -154,14 +153,18 @@ func TestPanel(t *testing.T){
 	send("другая сессия","GET","/api/hosts",other,"",401)
 	send("вход со старым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,401)
 	send("вход с новым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
-
 	newcomer,path := tokens.Access,"/api/users/"+tokens.User.ID
 	send("админ снова","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
+	admin := tokens.Access
 	send("отключение","POST",path+"/disable",tokens.Access,"",204)
 	send("отключенный с токеном","GET","/api/hosts",newcomer,"",401)
 	send("вход отключенного","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,401)
 	send("включение","POST",path+"/enable",tokens.Access,"",204)
 	send("старый токен после включения","GET","/api/hosts",newcomer,"",401)
 	send("вход после включения","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
+	send("сброс пароля","POST",path+"/password",admin,"",200)
+	send("токен после сброса","GET","/api/hosts",tokens.Access,"",401)
+	send("вход с выданным паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+tokens.Password+`"}`,200)
+	send("снова просит сменить","GET","/api/hosts",tokens.Access,"",403)
 
 }

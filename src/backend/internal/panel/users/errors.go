@@ -10,3 +10,4 @@ var ErrUsernameTaken = errors.New("имя юзера занято") // имя з
 var ErrNotFound = errors.New("юзер не найден")// юзер с таким не найден
 var ErrSelfDisable = errors.New("себя отключить нельзя")//иначе можно остаться без админ
 var ErrActorDisabled = errors.New("ваша учетка отключена")//админа отключили пока шел запрос
+var ErrSelfReset = errors.New("свой пароль меняйте через смену пароля")//просят текущий

@@ -44,6 +44,13 @@ func(s *fakeUserStore) SetDisabled(ctx context.Context,actorID string, userID st
 	s.actorID,s.userID,s.disabled = actorID,userID,disabled
 	return nil
 }
+
+func(s *fakeUserStore) ResetPassword(ctx context.Context,actorID string,userID string,passwordHash string) error{
+	if s.err != nil{return s.err}
+	s.actorID,s.userID,s.hash = actorID,userID,passwordHash
+	return nil	
+}
+
 //======================================================================================
 
 //список учеток
@@ -145,6 +152,43 @@ func TestSetUserDisabled(t *testing.T){
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
 			if tt.err != nil{return}
 			if store.actorID != "admin-1" || store.userID != "user-1" || store.disabled != (tt.action == "disable"){t.Fatalf("админ %q, юзер %q, отключить %t",store.actorID,store.userID,store.disabled)}
+		})
+	}
+}
+
+//сброс пароля
+func TestResetPassword(t *testing.T){
+	store := &fakeUserStore{}
+	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users/user-1/password","")
+	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,http.StatusOK,w.Body)}
+	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
+	if store.actorID != "admin-1" || store.userID != "user-1"{t.Fatalf("админ %q, юзер %q",store.actorID,store.userID)}
+
+	var got resetPasswordResponse
+	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
+	if ok,err := auth.VerifyPassword(got.Password,store.hash); err != nil || !ok{t.Fatalf("хеш в базе не от этого пароля: %t, %v",ok,err)}
+}
+
+//отказы при сбросе
+func TestResetPasswordFailure(t *testing.T){
+	tests := []struct{
+		name string
+		err error
+		status int
+		body string
+	}{
+	//такого юзера нет
+		{"not_found",users.ErrNotFound,http.StatusNotFound,users.ErrNotFound.Error()+"\n"},
+		//свой пароль только через смену
+		{"self",users.ErrSelfReset,http.StatusConflict,users.ErrSelfReset.Error()+"\n"},
+		//причина сбоя наружу не выходит
+		{"store_error",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось сбросить пароль\n"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users/user-1/password","")
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
 		})
 	}
 }

@@ -156,3 +156,31 @@ func (s *UserStore) SetDisabled(ctx context.Context,actorID string,userID string
 	if err != nil{return fmt.Errorf("отключение юзера: %w",err)}
 	return nil
 }
+
+//админ выдает темп пароль вместо забытого
+//все сессии клосед
+func (s *UserStore) ResetPassword(ctx context.Context,actorID string, userID string, passwordHash string) error{
+	userID, err := hosts.NormalizeID(userID)
+	if err != nil{return users.ErrNotFound}
+	if userID == actorID{return users.ErrSelfReset}
+
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		result,err := tx.Exec(ctx,`
+			UPDATE public.users
+			SET password_hash = $2, temp_password_until = now() + $3::interval
+			WHERE id = $1::uuid
+		`,userID,passwordHash,auth.TempPasswordTTL)
+		if err != nil{return err}
+		if result.RowsAffected() == 0{return users.ErrNotFound}
+
+		_,err = tx.Exec(ctx,`
+			UPDATE public.sessions
+			SET closed_at = now()
+			WHERE user_id = $1::uuid AND closed_at IS NULL
+		`,userID)
+		return err
+	})
+	if err != nil{return fmt.Errorf("сброс пароля: %w",err)}
+
+	return nil
+}

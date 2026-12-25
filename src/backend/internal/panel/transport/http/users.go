@@ -19,6 +19,7 @@ type UserStore interface{
 	CreateTemporary(ctx context.Context,username string,passwordHash string, role users.Role)(users.User,error)
 	ChangePassword(ctx context.Context, userID string,passwordHash string, accessHash []byte) error
 	SetDisabled(ctx context.Context, actorID string, userID string, disabled bool) error
+	ResetPassword(ctx context.Context,actorID string, userID string, passwordHash string) error
 }
 
 //реквест на создание от админа
@@ -40,6 +41,11 @@ type userResponse struct{
 	CreatedAt time.Time `json:"created_at"` //когда создана учетка
 	DisabledAt *time.Time `json:"disabled_at"` //null = активна, иначе время блока
 	TempPasswordUntil *time.Time `json:"temp_password_until"` //null = пароль постоянный, иначе до когда живет темповый
+}
+
+//темп пароль ток один раз
+type resetPasswordResponse struct{
+	Password string `json:"password"`
 }
 
 //==========================================================
@@ -116,5 +122,37 @@ func setUserDisabled(store UserStore,logger *slog.Logger,disabled bool) http.Han
 		default:
 			w.WriteHeader(http.StatusNoContent)
 		}
+	}
+}
+
+//выдача темп пароля вместо забытого
+func resetPassword(store UserStore,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter, r *http.Request){
+		fail := func(step string,err error){
+			logger.Error(step,"error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось сбросить пароль",http.StatusInternalServerError)
+		}
+		
+		password := rand.Text()//как при создании
+		hash,err := auth.HashPassword(password)
+		if err != nil{fail("хеш временного пароля",err);return}
+
+		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
+		defer cancel()
+
+		err = store.ResetPassword(ctx,currentUser(r.Context()).ID,r.PathValue("id"),hash)
+		switch{
+			case errors.Is(err,users.ErrNotFound):
+				http.Error(w,err.Error(),http.StatusNotFound)
+			return
+			case errors.Is(err,users.ErrSelfReset):
+				http.Error(w,err.Error(),http.StatusConflict)
+			return
+			case err != nil:
+				fail("сброс пароля",err)
+			return
+		}
+		w.Header().Set("Cache-Control","no-store")
+		writeJSON(w,r,logger,http.StatusOK,resetPasswordResponse{password})
 	}
 }

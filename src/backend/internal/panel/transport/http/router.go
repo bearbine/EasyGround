@@ -40,6 +40,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("POST /api/users",requireJSON(createUser(deps.Users,deps.Logger)))//создание учетки
 	closed.HandleFunc("POST /api/users/{id}/disable",setUserDisabled(deps.Users,deps.Logger,true))//отключение учетки
 	closed.HandleFunc("POST /api/users/{id}/enable",setUserDisabled(deps.Users,deps.Logger,false))//включение обратно
+	closed.HandleFunc("POST /api/users/{id}/password",resetPassword(deps.Users,deps.Logger))//темповый пароль вместо забытого	
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(requireAdmin(closed))))//вход, свой пароль, роль админа
 
 	//оборачивание всех маршрутов

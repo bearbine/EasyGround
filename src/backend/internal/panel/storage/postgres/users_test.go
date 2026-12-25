@@ -300,3 +300,30 @@ func TestUserStoreSetDisabledRace(t *testing.T){
 		if _,err := adminPool.Exec(ctx,"UPDATE public.users SET disabled_at = NULL WHERE id IN ($1::uuid, $2::uuid)",first.ID,second.ID); err != nil{t.Fatalf("включаем обоих: %v",err)}
 	}
 }
+
+//забыл пароль
+func TestUserStoreResetPassword(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	admin := newSessionUser(t,ctx,adminPool,appPool,"reset-test-admin")
+	user := newSessionUser(t,ctx,adminPool,appPool,"reset-test-user")
+
+	sessions := NewSessionStore(appPool)
+	_,accessHash := auth.NewToken()
+	_,refresHash := auth.NewToken()
+	if err := sessions.Create(ctx,user.ID,accessHash,refresHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	
+	store := NewUserStore(appPool)
+	newHash := "$argon2id$reset"
+	if err := store.ResetPassword(ctx,admin.ID,user.ID,newHash); err != nil{t.Fatalf("сброс пароля: %v",err)}
+	changed,hash,err := store.GetCredentials(ctx,"reset-test-user")
+	if err != nil{t.Fatalf("получение учетки: %v",err)}
+	if hash != newHash{t.Fatalf("хеш: %q, хотя %q",hash,newHash)}
+	if changed.TempPasswordUntil == nil{t.Fatal("пароль не стал темповым")}
+	if left := time.Until(*changed.TempPasswordUntil); (left-auth.TempPasswordTTL).Abs() > time.Minute{t.Fatalf("срок: %v, хотя %v",left,auth.TempPasswordTTL)}
+	if _,err := sessions.FindUser(ctx,accessHash); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("старый токен: %v, хотя ErrInvalidToken",err)}
+	if err := store.ResetPassword(ctx,admin.ID,strings.ToUpper(admin.ID),newHash); !errors.Is(err,users.ErrSelfReset){t.Fatalf("сам себе: %v, хотя ErrSelfReset",err)}
+
+	for _,id := range []string{"00000000-0000-0000-0000-000000000000","not-a-uuid"}{
+		if err := store.ResetPassword(ctx,admin.ID,id,newHash); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
+	}
+}
