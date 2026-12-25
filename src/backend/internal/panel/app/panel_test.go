@@ -22,6 +22,7 @@ import(
 const(
 	panelUser = "panel-test"
 	panelPassword = "only-for-panel-test"
+	panelNewcomer = "panel-newcomer"
 )
 func openPanelDB(t *testing.T,envName string) *pgxpool.Pool{
 	t.Helper()
@@ -51,12 +52,14 @@ func createPanelUser(t *testing.T,adminPool *pgxpool.Pool){
 	t.Cleanup(func(){
 		ctx,cancel := context.WithTimeout(context.Background(),5*time.Second)
 		defer cancel()
-		for _,query := range []string{
-			"DELETE FROM public.audit_log WHERE username = $1",
-			"DELETE FROM public.sessions WHERE user_id = (SELECT id FROM public.users WHERE username = $1)",
-			"DELETE FROM public.users WHERE username = $1",
-		}{
-			if _,err := adminPool.Exec(ctx,query,panelUser); err != nil{t.Errorf("очистка: %v",err)}
+		for _,name := range []string{panelUser,panelNewcomer}{
+			for _,query := range []string{
+				"DELETE FROM public.audit_log WHERE username = $1",
+				"DELETE FROM public.sessions WHERE user_id = (SELECT id FROM public.users WHERE username = $1)",
+				"DELETE FROM public.users WHERE username = $1",
+			}{
+				if _,err := adminPool.Exec(ctx,query,name); err != nil{t.Errorf("очистка: %v",err)}
+			}
 		}
 	})
 }
@@ -109,6 +112,7 @@ func TestPanel(t *testing.T){
 	var tokens struct{
 		Access string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
+		Password string `json:"password"`
 	}
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
@@ -123,7 +127,7 @@ func TestPanel(t *testing.T){
 		answer,err := io.ReadAll(response.Body)
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
-		if path == "/api/login" && status == 200 || path == "/api/refresh"{
+		if path == "/api/login" && status == 200 || path == "/api/refresh" || status == 201{
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
 		}
 	}
@@ -135,7 +139,19 @@ func TestPanel(t *testing.T){
 	send("юзеры","GET","/api/users",tokens.Access,"",200)
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
+		send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)
 	send("выход","POST","/api/logout",tokens.Access,"",204)
 	send("хосты после выхода","GET","/api/hosts",tokens.Access,"",401)
+
+	temp,fresh := tokens.Password,tokens.Password+"-new"
+	send("вход с темповым","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
+	other := tokens.Access//первая сессия, смена должна ее закрыть
+	send("второй вход","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
+	send("хосты до смены","GET","/api/hosts",tokens.Access,"",403)
+	send("смена пароля","POST","/api/password",tokens.Access,`{"current_password":"`+temp+`","new_password":"`+fresh+`"}`,204)
+	send("хосты после смены","GET","/api/hosts",tokens.Access,"",200)
+	send("другая сессия","GET","/api/hosts",other,"",401)
+	send("вход со старым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,401)
+	send("вход с новым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
 
 }
