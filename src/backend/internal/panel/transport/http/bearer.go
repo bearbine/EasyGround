@@ -61,3 +61,12 @@ func requireAdmin(next http.Handler) http.Handler{
 		next.ServeHTTP(w,r)
 	})
 }
+
+//с темп паролем не пускаю
+//надо поставить свой
+func requireOwnPassword(next http.Handler) http.Handler{
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request){
+		if currentUser(r.Context()).TempPasswordUntil != nil{http.Error(w,"сначала смените пароль",http.StatusForbidden);return}
+		next.ServeHTTP(w,r)
+	})
+}

@@ -8,6 +8,7 @@ import (
 	"io"
 	"context"
 	"strings"
+	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -136,3 +137,17 @@ func sendAdmin(deps Deps,method,path,body string) *httptest.ResponseRecorder{
 
 //шлет запрос, для хостов
 func sendHost(store HostStore,method,path,body string) *httptest.ResponseRecorder{return sendAdmin(Deps{Hosts:store},method,path,body)}
+
+//с темп паролем закрыто все
+func TestRoutesRequireOwnPassword(t *testing.T){
+	until := time.Now().Add(time.Hour)
+	sessions := &fakeSessionStore{user:users.User{Role:users.RoleAdmin,TempPasswordUntil:&until}}
+	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Hosts:emptyHostStore{},Sessions:sessions})
+	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
+	r.Header.Set("Authorization","Bearer access-token")
+	w := httptest.NewRecorder()
+
+	handler.ServeHTTP(w,r)
+	if w.Code != http.StatusForbidden{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusForbidden)}
+	if got := w.Body.String(); got != "сначала смените пароль\n"{t.Fatalf("ответ: %q, хотя сначала смените пароль",got)}
+}

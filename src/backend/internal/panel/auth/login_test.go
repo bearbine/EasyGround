@@ -29,28 +29,34 @@ func TestLoginCheck(t *testing.T){
 	hash,err := HashPassword("passpasspass")
 	if err != nil{t.Fatalf("хеш: %v",err)}
 	disabledAt := time.Now()
+	tomorrow,yesterday := time.Now().Add(24*time.Hour),time.Now().Add(-24*time.Hour)
 
 	tests := []struct{
 		name string
 		username string
 		password string
 		disabledAt *time.Time
+		tempUntil *time.Time
 		err error
 	}{
 		//верный вход
-		{"correct","admin","passpasspass",nil,nil},
+		{"correct","admin","passpasspass",nil,nil,nil},
 		//неверный пароль
-		{"wrong_password","admin","wrong-password-1",nil,ErrInvalidLogin},
+		{"wrong_password","admin","wrong-password-1",nil,nil,ErrInvalidLogin},
 		//такого имени нет: ответ тот же, что при неверном пароле
-		{"unknown_user","nobody","passpasspass",nil,ErrInvalidLogin},
+		{"unknown_user","nobody","passpasspass",nil,nil,ErrInvalidLogin},
 		//учетка отключена: верный пароль не помогает
-		{"disabled","admin","passpasspass",&disabledAt,ErrInvalidLogin},
+		{"disabled","admin","passpasspass",&disabledAt,nil,ErrInvalidLogin},
 		//пустой пароль подходит к запасному хешу, но имени все равно нет
-		{"unknown_empty_password","nobody","",nil,ErrInvalidLogin},
+		{"unknown_empty_password","nobody","",nil,nil,ErrInvalidLogin},
+		//темповый пароль еще живет
+		{"temporary","admin","passpasspass",nil,&tomorrow,nil},
+		//темповый сгорел: пароль верный, но уже не пускает
+		{"temporary_expired","admin","passpasspass",nil,&yesterday,ErrInvalidLogin},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name, func(t *testing.T){
-			store := fakeCredentials{user:users.User{ID:"1",Username:"admin",DisabledAt:tt.disabledAt},hash:hash}
+			store := fakeCredentials{user:users.User{ID:"1",Username:"admin",DisabledAt:tt.disabledAt,TempPasswordUntil:tt.tempUntil},hash:hash}
 			checker,err := NewLoginChecker(store)
 			if err != nil{t.Fatalf("создание проверки: %v",err)}
 			

@@ -39,6 +39,7 @@ type loginResponse struct{
 	AccessToken string `json:"access_token"`//короткий, с каждым запросом
 	RefreshToken string `json:"refresh_token"`//длинный, только для обмена
 	ExpiresIn int `json:"expires_in"`//сколько секунд живет короткий
+	MustChangePassword bool `json:"must_change_password"`//пароль темповый, надо сменить
 }
 
 //================================================================
@@ -102,6 +103,7 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 				AccessToken:accessToken,
 				RefreshToken:refreshToken,
 				ExpiresIn:int(auth.AccessTTL.Seconds()),
+				MustChangePassword:user.TempPasswordUntil != nil,
 			})
 			if err != nil{fail("подготовка ответа",err);return}
 			w.Header().Set("Content-Type","application/json")

@@ -62,10 +62,10 @@ func (s *UserStore) GetCredentials(ctx context.Context, username string)(users.U
 	var user users.User
 	var passwordHash string
 	err = s.pool.QueryRow(ctx,`
-		SELECT id::text, username, role, created_at, disabled_at, password_hash
+		SELECT id::text, username, role, created_at, disabled_at, temp_password_until, password_hash
 		FROM public.users
 		WHERE username = $1
-	`,username).Scan(&user.ID,&user.Username, &user.Role,&user.CreatedAt,&user.DisabledAt,&passwordHash)
+	`,username).Scan(&user.ID,&user.Username, &user.Role,&user.CreatedAt,&user.DisabledAt,&user.TempPasswordUntil,&passwordHash)
 	//отсутствие учетки отделяем от ошибки базы
 	if errors.Is(err,pgx.ErrNoRows){return users.User{},"",users.ErrNotFound}
 	if err != nil {return users.User{},"",fmt.Errorf("получение учетных данных: %w",err)}

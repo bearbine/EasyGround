@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -186,8 +187,21 @@ func TestUserStoreCreateTemporary(t *testing.T){
 	temporary,err := store.CreateTemporary(ctx,"temp-test-user",testPasswordHash,users.RoleUser)
 	if err != nil{t.Fatalf("создание с временным паролем: %v",err)}
 	defer func(){
+		if _,err := adminPool.Exec(ctx,"DELETE FROM public.sessions WHERE user_id = $1::uuid",temporary.ID); err != nil{t.Errorf("удаление тестовых сессий: %v",err)}
 		if _,err := adminPool.Exec(ctx,"DELETE FROM public.users WHERE id = $1::uuid",temporary.ID); err != nil{t.Errorf("удаление тестового юзера: %v",err)}
 	}()
 	if temporary.TempPasswordUntil == nil{t.Fatal("у временного пароля нет срока")}
-	if ttl := temporary.TempPasswordUntil.Sub(temporary.CreatedAt); ttl != 3*24*time.Hour{t.Fatalf("срок: %v, хотя 72h",ttl)}
+	user,_,err := store.GetCredentials(ctx,"temp-test-user")
+	if err != nil{t.Fatalf("получение учетный данных: %v",err)}
+	if user.TempPasswordUntil == nil{t.Fatal("при входе срок потерялся")}
+	if ttl := temporary.TempPasswordUntil.Sub(temporary.CreatedAt); ttl != 3*24*time.Hour{t.Fatalf("срок: %v, хотя 72часа",ttl)}
+	
+	//при каждом запросе с токеном
+	sessions := NewSessionStore(appPool)
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := sessions.Create(ctx,temporary.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	user,err = sessions.FindUser(ctx,accessHash)
+	if err != nil{t.Fatalf("поиск по токену: %v",err)}
+	if user.TempPasswordUntil == nil{t.Fatal("при проверке токена срок потерялся")}
 }

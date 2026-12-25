@@ -45,7 +45,8 @@ func (c *LoginChecker) Check(ctx context.Context,username string, password strin
 
 	ok,err := VerifyPassword(password,hash)
 	if err != nil{return users.User{},fmt.Errorf("проверка пароля: %w",err)}
-	if !ok || unknown || user.DisabledAt != nil{return users.User{},ErrInvalidLogin}
+	expired := user.TempPasswordUntil != nil && !time.Now().Before(*user.TempPasswordUntil)
+	if !ok || unknown || expired || user.DisabledAt != nil{return users.User{},ErrInvalidLogin}
 	//отказ толькоо после проверки пароля, иначе отказ был бы быстрее
 	
 	return user,nil

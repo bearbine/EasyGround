@@ -57,7 +57,7 @@ func addTokens(ctx context.Context,tx pgx.Tx, sessionID string, accessHash,refre
 func (s *SessionStore) FindUser(ctx context.Context, accessHash[]byte)(users.User,error){
 	var user users.User
 	err := s.pool.QueryRow(ctx,`
-		SELECT u.id::text, u.username, u.role, u.created_at, u.disabled_at
+		SELECT u.id::text, u.username, u.role, u.created_at, u.disabled_at, u.temp_password_until
 		FROM public.session_tokens t
 		JOIN public.sessions s ON s.id = t.session_id
 		JOIN public.users u ON u.id = s.user_id
@@ -65,7 +65,7 @@ func (s *SessionStore) FindUser(ctx context.Context, accessHash[]byte)(users.Use
 			AND t.expires_at > now() 
 			AND s.expires_at > now() AND s.closed_at IS NULL
 			AND u.disabled_at IS NULL
-	`,accessHash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt)
+	`,accessHash).Scan(&user.ID,&user.Username,&user.Role,&user.CreatedAt,&user.DisabledAt,&user.TempPasswordUntil)
 	if errors.Is(err,pgx.ErrNoRows){return users.User{},auth.ErrInvalidToken}
 	if err != nil{return users.User{},fmt.Errorf("поиск по токену: %w",err)}
 

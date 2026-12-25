@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -85,7 +86,7 @@ func TestLoginSuccess(t *testing.T){
 	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
 	
 	//поровнание ответа что ыб не было проскока
-	want := fmt.Sprintf(`{"username":"admin","role":"admin","access_token":%q,"refresh_token":%q,"expires_in":300}`,got.AccessToken,got.RefreshToken)
+	want := fmt.Sprintf(`{"username":"admin","role":"admin","access_token":%q,"refresh_token":%q,"expires_in":300,"must_change_password":false}`,got.AccessToken,got.RefreshToken)
 	if body := w.Body.String(); body != want{t.Fatalf("ответ: %s, хотя %s",body,want)}
 	//токены не должны осесть в кеше
 	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
@@ -241,4 +242,17 @@ func TestLoginRoute(t *testing.T){
 			if w.Code != tt.status{t.Fatalf("статус: %d,хотя %d",w.Code,tt.status)}
 		})
 	}
+}
+
+//вход с темп паролем
+//клиенту надо менять его
+func TestLoginTemporaryPassword(t *testing.T){
+	until := time.Now().Add(time.Hour)
+	checker := fakeLoginChecker{user:users.User{Username:"max",TempPasswordUntil:&until}}
+	w := sendLogin(login(checker,&fakeSessionStore{},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusOK)}
+
+	var got loginResponse
+	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
+	if !got.MustChangePassword{t.Fatal("must_change_password: false, хотя пароль темповый")}
 }
