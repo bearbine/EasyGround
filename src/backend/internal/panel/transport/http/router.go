@@ -34,6 +34,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))//переименование хоста
 	closed.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))//удаление записи хоста
 	closed.HandleFunc("GET /api/users",listUsers(deps.Users,deps.Logger))//список учеток
+	closed.HandleFunc("POST /api/users",requireJSON(createUser(deps.Users,deps.Logger)))//создание учетки
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireAdmin(closed)))//вход, потом роль админа
 
 	//оборачивание всех маршрутов

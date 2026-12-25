@@ -6,7 +6,9 @@ import(
 	"net/http"
 	"testing"
 	"time"
-
+	"encoding/json"
+	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
 )
 
@@ -14,10 +16,18 @@ import(
 type fakeUserStore struct{
 	list []users.User
 	err error
+	hash string 
 }
 
 func(s *fakeUserStore) List(ctx context.Context)([]users.User,error){return s.list,s.err}
 
+//запоминает хеш, другое ретурнит
+func(s *fakeUserStore) CreateTemporary(ctx context.Context,username string,passwordHash string,role users.Role)(users.User,error){
+	if s.err != nil{return users.User{},s.err}
+	s.hash = passwordHash
+
+	return users.User{ID:"1",Username:username,Role:role},nil
+}
 //======================================================================================
 
 //список учеток
@@ -46,6 +56,46 @@ func TestListUsers(t *testing.T){
 			w := sendAdmin(Deps{Users:&tt.store},http.MethodGet,"/api/users","")
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %s, хотя %s",got,tt.body)}
+		})
+	}
+}
+
+//создаю пароль, в базу уходит хеш саме от него
+func TestCreateUser(t *testing.T){
+	store := &fakeUserStore{}
+	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users",`{"username":"max","role":"user"}`)
+	if w.Code != http.StatusCreated{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,http.StatusCreated,w.Body)}
+	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
+
+	var got createUserResponse
+	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
+	if got.User.Username != "max" || got.User.Role != users.RoleUser{t.Fatalf("учетка: %+v, хотя max и user",got.User)}
+	if err := auth.ValidatePassword(got.Password); err != nil{t.Fatalf("временный пароль не проходит наши же правила: %v",err)}
+	ok,err := auth.VerifyPassword(got.Password,store.hash)
+	if err != nil || !ok{t.Fatalf("хеш в базе не от этого пароля: %t, %v",ok,err)}
+}
+
+//отказы при создании
+func TestCreateUserFailure(t *testing.T){
+	tests := []struct{
+		name string
+		err error
+		status int
+		body string
+	}{
+		//плохое имя или роль: админ может исправить
+		{"username",users.ErrInvalidUsername,http.StatusBadRequest,users.ErrInvalidUsername.Error()+"\n"},
+		{"role",users.ErrInvalidRole,http.StatusBadRequest,users.ErrInvalidRole.Error()+"\n"},
+		//такой уже есть
+		{"taken",users.ErrUsernameTaken,http.StatusConflict,users.ErrUsernameTaken.Error()+"\n"},
+		//причина сбоя наружу не выходит
+		{"store_error",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось создать пользователя\n"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users",`{"username":"max","role":"user"}`)
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
 		})
 	}
 }

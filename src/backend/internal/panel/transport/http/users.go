@@ -5,16 +5,31 @@ import(
 	"log/slog"
 	"net/http"
 	"time"
+	"crypto/rand"
+	"errors"	
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
 )
 
 //учетки панели
 //postgres.UserStore
 type UserStore interface{
 	List(ctx context.Context)([]users.User,error)
+	CreateTemporary(ctx context.Context,username string,passwordHash string, role users.Role)(users.User,error)
 }
 
+//реквест на создание от админа
+type createUserRequest struct{
+	Username string `json:"username"`
+	Role users.Role `json:"role"`
+}
+
+//новая учетка и ее пароль
+type createUserResponse struct{
+	User userResponse `json:"user"`
+	Password string `json:"password"`
+}
 //что видно об учетке в апишке
 type userResponse struct{
 	ID string `json:"id"` //UUID
@@ -42,5 +57,39 @@ func listUsers(store UserStore,logger *slog.Logger) http.HandlerFunc{
 		response := make([]userResponse,0,len(list))
 		for _,user := range list{response = append(response,userResponse(user))}
 		writeJSON(w,r,logger,http.StatusOK,response)
+	}
+}
+
+//создает учетку
+func createUser(store UserStore,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		var request createUserRequest
+		if !readJSON(w,r,&request){return}
+		
+		fail := func(step string,err error){
+			logger.Error(step,"error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось создать пользователя",http.StatusInternalServerError)
+		}
+		password := rand.Text()//26 символов, подобрать нереально
+		hash,err := auth.HashPassword(password)
+		if err != nil{fail("хеш временного пароля",err);return}
+
+		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
+		defer cancel()
+
+		user,err := store.CreateTemporary(ctx,request.Username,hash,request.Role)
+		switch{
+		case errors.Is(err,users.ErrInvalidUsername),errors.Is(err,users.ErrInvalidRole):
+			http.Error(w,err.Error(),http.StatusBadRequest)
+			return
+		case errors.Is(err,users.ErrUsernameTaken):
+			http.Error(w,err.Error(),http.StatusConflict)
+			return
+		case err != nil:
+			fail("создание юзера",err)
+			return
+		}
+		w.Header().Set("Cache-Control","no-store")
+		writeJSON(w,r,logger,http.StatusCreated,createUserResponse{userResponse(user),password})
 	}
 }
