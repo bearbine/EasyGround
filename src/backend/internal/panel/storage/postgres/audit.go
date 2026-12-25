@@ -124,3 +124,24 @@ func(s *AuditStore) Check(ctx context.Context,from audit.Point)(audit.Point,erro
 
 	return last,nil
 }
+
+//записи аудита по страницам
+func(s *AuditStore) List(ctx context.Context,limit int,offset int)([]audit.Entry,error){
+	rows,err := s.pool.Query(ctx,`
+		SELECT id, created_at, event, success, COALESCE(username, ''), addr, COALESCE(target, '')
+		FROM public.audit_log
+		ORDER BY id DESC
+		LIMIT $1 OFFSET $2
+	`,limit,offset)
+	if err != nil{return nil,fmt.Errorf("запрос аудита: %w",err)}
+
+	list,err := pgx.CollectRows(rows,func(row pgx.CollectableRow)(audit.Entry,error){
+		var entry audit.Entry
+		err := row.Scan(&entry.ID,&entry.CreatedAt,&entry.Event,&entry.Success,&entry.Username,&entry.Addr,&entry.Target)
+		return entry,err
+	})
+	if err != nil{return nil,fmt.Errorf("чтение аудита: %w",err)}
+
+	return list,nil
+
+}

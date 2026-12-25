@@ -118,6 +118,10 @@ func TestPanel(t *testing.T){
 		Password string `json:"password"`
 		User struct{ID string `json:"id"`} `json:"user"`
 	}
+
+	//последний ответ
+	var last string
+
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
 		t.Helper()
@@ -130,6 +134,7 @@ func TestPanel(t *testing.T){
 		defer response.Body.Close()
 		answer,err := io.ReadAll(response.Body)
 		if err != nil{t.Fatalf("%s: %v",step,err)}
+		last = string(answer)
 		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
 		if path == "/api/login" && status == 200 || path == "/api/refresh" || status == 201 || strings.HasSuffix(path,"/password") && status == 200{
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
@@ -169,6 +174,9 @@ func TestPanel(t *testing.T){
 	send("токен после сброса","GET","/api/hosts",tokens.Access,"",401)
 	send("вход с выданным паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+tokens.Password+`"}`,200)
 	send("снова просит сменить","GET","/api/hosts",tokens.Access,"",403)
+	send("аудит с темповым","GET","/api/audit",tokens.Access,"",403)
+	send("аудит","GET","/api/audit?limit=5",admin,"",200)
+	if want := `"event":"password_reset","success":true,"username":"panel-test","addr":"127.0.0.1","target":"panel-newcomer"}`; !strings.Contains(last,want){t.Fatalf("аудит: %s, хотя есть %s",last,want)}
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
