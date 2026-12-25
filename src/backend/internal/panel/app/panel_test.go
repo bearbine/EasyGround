@@ -113,6 +113,7 @@ func TestPanel(t *testing.T){
 		Access string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
 		Password string `json:"password"`
+		User struct{ID string `json:"id"`} `json:"user"`
 	}
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
@@ -153,5 +154,14 @@ func TestPanel(t *testing.T){
 	send("другая сессия","GET","/api/hosts",other,"",401)
 	send("вход со старым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,401)
 	send("вход с новым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
+
+	newcomer,path := tokens.Access,"/api/users/"+tokens.User.ID
+	send("админ снова","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
+	send("отключение","POST",path+"/disable",tokens.Access,"",204)
+	send("отключенный с токеном","GET","/api/hosts",newcomer,"",401)
+	send("вход отключенного","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,401)
+	send("включение","POST",path+"/enable",tokens.Access,"",204)
+	send("старый токен после включения","GET","/api/hosts",newcomer,"",401)
+	send("вход после включения","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
 
 }

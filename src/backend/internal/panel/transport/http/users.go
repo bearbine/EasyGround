@@ -18,6 +18,7 @@ type UserStore interface{
 	List(ctx context.Context)([]users.User,error)
 	CreateTemporary(ctx context.Context,username string,passwordHash string, role users.Role)(users.User,error)
 	ChangePassword(ctx context.Context, userID string,passwordHash string, accessHash []byte) error
+	SetDisabled(ctx context.Context, actorID string, userID string, disabled bool) error
 }
 
 //реквест на создание от админа
@@ -92,5 +93,28 @@ func createUser(store UserStore,logger *slog.Logger) http.HandlerFunc{
 		}
 		w.Header().Set("Cache-Control","no-store")
 		writeJSON(w,r,logger,http.StatusCreated,createUserResponse{userResponse(user),password})
+	}
+}
+
+//отключает или включает учетку
+func setUserDisabled(store UserStore,logger *slog.Logger,disabled bool) http.HandlerFunc{
+	return func(w http.ResponseWriter, r *http.Request){
+		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
+		defer cancel()
+
+		err := store.SetDisabled(ctx,currentUser(r.Context()).ID,r.PathValue("id"),disabled)
+		switch{
+		case errors.Is(err,users.ErrActorDisabled):
+			unauthorized(w)
+		case errors.Is(err,users.ErrNotFound):
+			http.Error(w,err.Error(),http.StatusNotFound)
+		case errors.Is(err,users.ErrSelfDisable):
+			http.Error(w,err.Error(),http.StatusConflict)
+		case err != nil:
+			logger.Error("отключение юзера","error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось изменить пользователя",http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
 	}
 }

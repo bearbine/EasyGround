@@ -124,7 +124,7 @@ func TestRoutesRequireAdmin(t *testing.T){
 //шлет запрос от админа в депс только то, что нужно тесту
 func sendAdmin(deps Deps,method,path,body string) *httptest.ResponseRecorder{
 	deps.Logger = slog.New(slog.DiscardHandler)
-	deps.Sessions = &fakeSessionStore{user:users.User{Role:users.RoleAdmin}}
+	deps.Sessions = &fakeSessionStore{user:users.User{ID:"admin-1",Role:users.RoleAdmin}}
 	
 	r := httptest.NewRequest(method,path,strings.NewReader(body))
 	r.Header.Set("Content-Type","application/json")

@@ -1,16 +1,18 @@
 package postgres
 
-import(
+import (
 	"context"
 	"errors"
 	"fmt"
 	"time"
+	"slices"
 
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 //имя уникального ограничения из миграции 00005
@@ -108,5 +110,49 @@ func (s *UserStore) ChangePassword(ctx context.Context,userID string, passwordHa
 		return err
 	})
 	if err != nil{return fmt.Errorf("смена пароля: %w",err)}
+	return nil
+}
+
+//админ отключает или включает другую учетку
+//сессии закрываю в обе стороны
+// после включение старые токены не должны ожить
+func (s *UserStore) SetDisabled(ctx context.Context,actorID string,userID string,disabled bool) error{
+	userID,err := hosts.NormalizeID(userID)
+	if err != nil{return users.ErrNotFound}
+	if userID == actorID{return users.ErrSelfDisable}
+
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		//запираю обе учетки до конца транзакции
+		//два админа отключают друг друга
+		//второй подождет и увидит, что сам уже отключен
+		rows,err := tx.Query(ctx,`
+			SELECT id::text
+			FROM public.users
+			WHERE id = $1::uuid OR (id = $2::uuid AND disabled_at IS NULL)
+			ORDER BY id
+			FOR UPDATE
+		`,userID,actorID)
+		if err != nil{return err}
+		ids,err := pgx.CollectRows(rows,pgx.RowTo[string])
+		if err != nil{return err}
+		if !slices.Contains(ids,actorID){return users.ErrActorDisabled}
+		if !slices.Contains(ids,userID){return users.ErrNotFound}
+
+		result,err := tx.Exec(ctx,`
+			UPDATE public.users
+			SET disabled_at = CASE WHEN $2 THEN now() END
+			WHERE id = $1::uuid AND (disabled_at IS NULL) = $2
+		`,userID,disabled)
+		if err != nil{return err}
+		if result.RowsAffected() == 0{return nil}
+
+		_,err = tx.Exec(ctx,`
+			UPDATE public.sessions
+			SET closed_at = now()
+			WHERE user_id = $1::uuid AND closed_at IS NULL
+		`,userID)
+		return err
+	})
+	if err != nil{return fmt.Errorf("отключение юзера: %w",err)}
 	return nil
 }

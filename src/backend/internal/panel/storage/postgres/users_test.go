@@ -238,3 +238,65 @@ func TestUserStoreChangePassword(t *testing.T){
 	if _,err := sessions.FindUser(ctx,pc); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("комп: %v, хотя ErrInvalidToken",err)}
 	if _,err := sessions.FindUser(ctx,foreign); err != nil{t.Fatalf("чужая сессия закрылась: %v",err)}
 }
+
+//отключение должно выкидывать сразу
+//токены умирают
+func TestUserStoreSetDisabled(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	admin := newSessionUser(t,ctx,adminPool,appPool,"disable-test-admin")
+	user := newSessionUser(t,ctx,adminPool,appPool,"disable-test-user")
+
+	sessions := NewSessionStore(appPool)
+	_,accessHash := auth.NewToken()
+	_,refreshHash := auth.NewToken()
+	if err := sessions.Create(ctx,user.ID,accessHash,refreshHash);
+	err != nil{t.Fatalf("создание сессии: %v",err)}
+
+	store := NewUserStore(appPool)
+	disabledAt := func() *time.Time{
+		t.Helper()
+		found,_,err := store.GetCredentials(ctx,"disable-test-user")
+		if err != nil{t.Fatalf("получение учетки: %v",err)}
+
+		return found.DisabledAt
+	}
+
+	if err := store.SetDisabled(ctx,admin.ID,user.ID,true); err != nil{t.Fatalf("отключение: %v",err)}
+	first := disabledAt()
+	if first == nil{t.Fatal("учетка осталась активной")}
+	if err := store.SetDisabled(ctx,admin.ID,user.ID,true); err != nil{t.Fatalf("повторное отключение: %v",err)}
+	if again := disabledAt(); again == nil || !again.Equal(*first){t.Fatalf("время отключения: %v, хотя %v",again,first)}
+	if err := store.SetDisabled(ctx,admin.ID,user.ID,false); err != nil{t.Fatalf("включение: %v",err)}
+	if disabledAt() != nil{t.Fatal("учетка осталась отключенной")}
+	if _,err := sessions.FindUser(ctx,accessHash); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("старый токен: %v, хотя ErrInvalidToken",err)}
+	if err := store.SetDisabled(ctx,admin.ID,strings.ToUpper(admin.ID),true); !errors.Is(err,users.ErrSelfDisable){t.Fatalf("сам себя: %v, хотя ErrSelfDisable",err)}
+	
+	for _,id := range []string{"00000000-0000-0000-0000-000000000000","not-a-uuid"}{
+		if err := store.SetDisabled(ctx,admin.ID,id,true); !errors.Is(err,users.ErrNotFound){t.Fatalf("%s: %v, хотя ErrNotFound",id,err)}
+	}
+}
+
+//два админа отключают друг друга
+//ОДИН ДОЛЖЕН ОСТАТЬСЯ
+func TestUserStoreSetDisabledRace(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	first := newSessionUser(t,ctx,adminPool,appPool,"race-test-first")
+	second := newSessionUser(t,ctx,adminPool,appPool,"race-test-second")
+	store := NewUserStore(appPool)
+
+	for range 20{
+		results := make(chan error,2)
+		go func(){results <- store.SetDisabled(ctx,first.ID,second.ID,true)}()
+		go func(){results <- store.SetDisabled(ctx,second.ID,first.ID,true)}()
+
+		failed := 0
+		for range 2{
+			err := <-results
+			if err == nil{continue}
+			if !errors.Is(err,users.ErrActorDisabled){t.Fatalf("ошибка: %v, хотя ErrActorDisabled",err)}
+			failed++
+		}
+		if failed != 1{t.Fatalf("отказов: %d, хотя 1",failed)}
+		if _,err := adminPool.Exec(ctx,"UPDATE public.users SET disabled_at = NULL WHERE id IN ($1::uuid, $2::uuid)",first.ID,second.ID); err != nil{t.Fatalf("включаем обоих: %v",err)}
+	}
+}

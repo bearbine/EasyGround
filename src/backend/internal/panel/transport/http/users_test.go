@@ -19,6 +19,8 @@ type fakeUserStore struct{
 	hash string 
 	userID string
 	accessHash []byte
+	actorID string
+	disabled bool
 }
 
 func(s *fakeUserStore) List(ctx context.Context)([]users.User,error){return s.list,s.err}
@@ -34,6 +36,12 @@ func(s *fakeUserStore) CreateTemporary(ctx context.Context,username string,passw
 func (s *fakeUserStore) ChangePassword(ctx context.Context,userID string,passwordHash string, accessHash []byte) error{
 	if s.err != nil{return s.err}
 	s.userID,s.hash,s.accessHash = userID,passwordHash,accessHash
+	return nil
+}
+
+func(s *fakeUserStore) SetDisabled(ctx context.Context,actorID string, userID string, disabled bool) error{
+	if s.err != nil{return s.err}
+	s.actorID,s.userID,s.disabled = actorID,userID,disabled
 	return nil
 }
 //======================================================================================
@@ -104,6 +112,39 @@ func TestCreateUserFailure(t *testing.T){
 			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users",`{"username":"max","role":"user"}`)
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
+		})
+	}
+}
+
+//отключение и включение
+func TestSetUserDisabled(t *testing.T){
+	tests := []struct{
+		name string
+		action string
+		err error
+		status int
+		body string
+	}{
+		//успех, тела у ответа нет
+		{"disable","disable",nil,http.StatusNoContent,""},
+		{"enable","enable",nil,http.StatusNoContent,""},
+		//себя нельзя
+		{"self","disable",users.ErrSelfDisable,http.StatusConflict,users.ErrSelfDisable.Error()+"\n"},
+		//такого юзера нет
+		{"not_found","disable",users.ErrNotFound,http.StatusNotFound,users.ErrNotFound.Error()+"\n"},
+		//админа самого успели отключить
+		{"actor_disabled","disable",users.ErrActorDisabled,http.StatusUnauthorized,"войдите заново\n"},
+		//причина сбоя наружу не выходит
+		{"store_error","disable",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось изменить пользователя\n"},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			store := &fakeUserStore{err:tt.err}
+			w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users/user-1/"+tt.action,"")
+			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
+			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
+			if tt.err != nil{return}
+			if store.actorID != "admin-1" || store.userID != "user-1" || store.disabled != (tt.action == "disable"){t.Fatalf("админ %q, юзер %q, отключить %t",store.actorID,store.userID,store.disabled)}
 		})
 	}
 }
