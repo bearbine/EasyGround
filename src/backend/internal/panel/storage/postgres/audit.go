@@ -5,6 +5,7 @@ import(
 	"fmt"
 	"net/netip"
 	"errors"
+	"crypto/hmac"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5"
@@ -84,4 +85,42 @@ func(s *AuditStore) Empty(ctx context.Context)(bool,error){
 	if err != nil{return false,fmt.Errorf("проверка аудита: %w",err)}
 
 	return empty,nil
+}
+
+//идет по чейну от и до конца, ретурнит ласт место
+//audit.ErrBroken
+func(s *AuditStore) Check(ctx context.Context,from audit.Point)(audit.Point,error){
+	last := from
+	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		key,_ := tx.Conn().PgConn().CustomData()[auditKeyName].([]byte)
+		if len(key) == 0{return errNoAuditKey}
+
+		if from.ID != 0{
+			var mac []byte
+			err := tx.QueryRow(ctx,"SELECT mac FROM public.audit_log WHERE id = $1",from.ID).Scan(&mac)
+			if err != nil && !errors.Is(err,pgx.ErrNoRows){return err}
+			if !hmac.Equal(mac,from.MAC){return fmt.Errorf("%w: пропала запись %d",audit.ErrBroken,from.ID)}
+		}
+
+		rows,err := tx.Query(ctx,`
+			SELECT id, created_at, event, success, COALESCE(username, ''), addr, COALESCE(target, ''), mac
+			FROM public.audit_log
+			WHERE id > $1
+			ORDER BY id
+		`,from.ID)
+		if err != nil{return err}
+
+		var id int64
+		var mac []byte
+		var record audit.Record
+		_,err = pgx.ForEachRow(rows,[]any{&id,&record.CreatedAt,&record.Event,&record.Success,&record.Username,&record.Addr,&record.Target,&mac},func() error{
+			if !hmac.Equal(mac,record.MAC(key,last.MAC)){return fmt.Errorf("%w: не сходится запись %d",audit.ErrBroken,id)}
+			last = audit.Point{ID:id,MAC:mac}
+			return nil
+		})
+		return err
+	})
+	if err != nil{return audit.Point{},fmt.Errorf("проверка аудита: %w",err)}
+
+	return last,nil
 }

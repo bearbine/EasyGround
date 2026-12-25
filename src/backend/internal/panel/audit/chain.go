@@ -6,7 +6,8 @@ import(
 	"fmt"
 	"net/netip"
 	"strconv"
-	"time"	
+	"time"
+	"errors"
 )
 
 //одна запись аудита
@@ -17,6 +18,16 @@ type Record struct{
 	Username string //кто, пусто = неизвестное имя
 	Addr netip.Addr //откуда
 	Target string //над кем или чем, пусто у входов
+}
+
+//цепочка не сходится
+var ErrBroken = errors.New("аудит подделан")
+
+//место в цепочке
+//пустое только в начале
+type Point struct{
+	ID int64
+	MAC []byte
 }
 
 //=======================================

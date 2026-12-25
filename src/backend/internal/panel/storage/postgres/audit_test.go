@@ -5,8 +5,10 @@ import (
 	"net/netip"
 	"testing"
 	"time"
+	"errors"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 //====================
@@ -80,4 +82,43 @@ func TestAuditStoreAddTokenReuse(t *testing.T){
 	err := adminPool.QueryRow(ctx,"SELECT event, success, username FROM public.audit_log WHERE addr = $1",addr).Scan(&event,&success,&username)
 	if err != nil{t.Fatalf("чтение записи: %v",err)}
 	if event != "token_reuse" || success || username != "audit-reuse"{t.Fatalf("получил %q %v %q, хотя token_reuse false audit-reuse",event,success,username)}
+}
+
+func TestAuditStoreCheck(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	store := NewAuditStore(appPool)
+	addr := netip.MustParseAddr("198.51.100.2")
+	clean := func(){
+		cleanupCtx,cancel := context.WithTimeout(context.Background(),5*time.Second)
+		defer cancel()
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE addr = $1",addr); err != nil{t.Errorf("очистка: %v",err)}
+	}
+
+	tests := []struct{
+		name string
+		query string
+		fromStart bool 
+	}{
+		{"changed","UPDATE public.audit_log SET username = 'other' WHERE id = $1",true},
+		{"deleted","DELETE FROM public.audit_log WHERE id = $1",true},
+		//вставил свою запись, хеш взял у настоящей
+		{"inserted","INSERT INTO public.audit_log (event, success, addr, mac) SELECT event, success, addr, mac FROM public.audit_log WHERE id = $1",true},
+		//отрезал конец: остальное сходится, поэтому нужно помнить последнее место
+		{"tail","DELETE FROM public.audit_log WHERE id > $1",false},
+	}
+	for _,tt := range tests{
+		t.Run(tt.name,func(t *testing.T){
+			defer clean()
+			for range 3{
+				if err := store.AddTokenReuse(ctx,"audit-check",addr); err != nil{t.Fatalf("запись: %v",err)}
+			}
+
+			last,err := store.Check(ctx,audit.Point{})
+			if err != nil{t.Fatalf("целый аудит: %v",err)}
+			if _,err := adminPool.Exec(ctx,tt.query,last.ID-1); err != nil{t.Fatalf("подделка: %v",err)}
+			if _,err := store.Check(ctx,audit.Point{}); errors.Is(err,audit.ErrBroken) != tt.fromStart{t.Fatalf("с начала: %v",err)}
+			if tt.fromStart{return}
+			if _,err := store.Check(ctx,last); !errors.Is(err,audit.ErrBroken){t.Fatalf("с последнего места: %v, хотя ErrBroken",err)}
+		})
+	}
 }
