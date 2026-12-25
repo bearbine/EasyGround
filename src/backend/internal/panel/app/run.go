@@ -8,6 +8,7 @@ import (
 	"time"
 	"log/slog"
 	"sync"
+	"path/filepath"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
@@ -31,6 +32,8 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	hostStore := postgres.NewHostStore(pool) //хранилище юзает открытый общий пул
 	userStore := postgres.NewUserStore(pool)
 	loginChecker,err := auth.NewLoginChecker(userStore)
+	auditStore := postgres.NewAuditStore(pool)
+
 	if err != nil{return fmt.Errorf("проверка входа: %w",err)}
 
 	sessionStore := postgres.NewSessionStore(pool)
@@ -41,15 +44,18 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		tasks.Wait()
 	}()
 	tasks.Go(func(){cleanSessions(tasksCtx,sessionStore,logger)})
+	checkpoint := filepath.Join(filepath.Dir(cfg.AuditKeyFile),"audit.checkpoint")
+	tasks.Go(func(){guardAudit(tasksCtx,auditStore,checkpoint,logger)})
 
 	handler := httptransport.NewHandler(httptransport.Deps{
 		Logger:logger,
 		Hosts:hostStore,
 		LoginChecker:loginChecker,
-		LoginJournal:postgres.NewAuditStore(pool),
+		LoginJournal:auditStore,
 		Sessions:sessionStore,
 		Users:userStore,
 		Breaches:auth.NewBreachChecker(),
+				
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
 
