@@ -87,3 +87,26 @@ func (s*UserStore) List(ctx context.Context)([]users.User,error){
 	
 	return result,nil
 }
+
+//новый постоянный пароль
+//закроет все сессии кроме той на ком вызвали
+func (s *UserStore) ChangePassword(ctx context.Context,userID string, passwordHash string, accessHash []byte) error{
+	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		_,err := tx.Exec(ctx,`
+			UPDATE public.users
+			SET password_hash = $2, temp_password_until = NULL
+			WHERE id = $1::uuid
+		`,userID,passwordHash)
+		if err != nil{return err}
+
+		_,err = tx.Exec(ctx,`
+			UPDATE public.sessions
+			SET closed_at = now()
+			WHERE user_id = $1::uuid AND closed_at IS NULL
+				AND id IS DISTINCT FROM (SELECT session_id FROM public.session_tokens WHERE hash = $2)
+		`,userID,accessHash)
+		return err
+	})
+	if err != nil{return fmt.Errorf("смена пароля: %w",err)}
+	return nil
+}

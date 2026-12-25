@@ -114,9 +114,9 @@ func TestAppRolePermissions(t *testing.T){
 			query: `UPDATE public.users SET role = 'admin' WHERE false`,
 		},
 		{
-			//запрещаем подменять хеш пароля
-			name: "users_update_password_hash",
-			query: `UPDATE public.users SET password_hash = '$argon2id$x' WHERE false`,
+			//запрещаем менять имя: по нему входят и его видно в журнале
+			name: "users_update_username",
+			query: `UPDATE public.users SET username = 'other' WHERE false`,
 		},
 		{
 			//запрещаем удалять учетки

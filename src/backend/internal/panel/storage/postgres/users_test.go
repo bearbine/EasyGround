@@ -205,3 +205,36 @@ func TestUserStoreCreateTemporary(t *testing.T){
 	if err != nil{t.Fatalf("поиск по токену: %v",err)}
 	if user.TempPasswordUntil == nil{t.Fatal("при проверке токена срок потерялся")}
 }
+
+//меняем пароль с мобилки а комп должен вылететь
+//тот кто вызвал смену остаться должен
+func TestUserStoreChangePassword(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	user := newSessionUser(t,ctx,adminPool,appPool,"change-test-user")
+	other := newSessionUser(t,ctx,adminPool,appPool,"change-test-other")
+
+	if _,err := adminPool.Exec(ctx,"UPDATE public.users SET temp_password_until = now() + interval '1 day' WHERE id = $1::uuid",user.ID); err != nil{t.Fatalf("темповый пароль: %v",err)}
+
+	sessions := NewSessionStore(appPool)
+	enter := func(userID string)[]byte{
+		_,accessHash := auth.NewToken()
+		_,refreshHash := auth.NewToken()
+		if err := sessions.Create(ctx,userID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+		
+		return accessHash
+	}
+	phone,pc,foreign := enter(user.ID),enter(user.ID),enter(other.ID)
+
+	store := NewUserStore(appPool)
+	newHash := "$argon2id$new"
+	if err := store.ChangePassword(ctx,user.ID,newHash,phone); err != nil{t.Fatalf("смена пароля: %v",err)}
+	
+	//пароль новый и постоянный
+	changed,hash,err := store.GetCredentials(ctx,"change-test-user")
+	if err != nil{t.Fatalf("получение учетный данных: %v",err)}
+	if hash != newHash{t.Fatalf("хеш: %q, хотя %q",hash,newHash)}
+	if changed.TempPasswordUntil != nil{t.Fatal("пароль остался темповым")}
+	if _,err := sessions.FindUser(ctx,phone); err != nil{t.Fatalf("телефон вылетел: %v",err)}
+	if _,err := sessions.FindUser(ctx,pc); !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("комп: %v, хотя ErrInvalidToken",err)}
+	if _,err := sessions.FindUser(ctx,foreign); err != nil{t.Fatalf("чужая сессия закрылась: %v",err)}
+}
