@@ -11,7 +11,10 @@ import(
 	"encoding/json"
 	"io"
 	"strings"
-
+	"bytes"
+	"errors"
+	"path/filepath"
+	
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
@@ -30,7 +33,7 @@ func openPanelDB(t *testing.T,envName string) *pgxpool.Pool{
 	if url == "" && os.Getenv("CI") == "true"{t.Fatalf("нету %s",envName)}
 	if url == ""{t.Skipf("нету %s",envName)}
 
-	pool,err := postgres.Open(t.Context(),url)
+	pool,err := postgres.Open(t.Context(),url,nil)
 	if err != nil{t.Fatalf("подключение к тестовой: %v",err)}
 	t.Cleanup(pool.Close)
 
@@ -76,7 +79,7 @@ func startPanel(t *testing.T,databaseURL string) string{
 
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL:databaseURL},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL:databaseURL,AuditKeyFile:filepath.Join(t.TempDir(),"audit.key")},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{
@@ -168,6 +171,23 @@ func TestPanel(t *testing.T){
 	send("снова просит сменить","GET","/api/hosts",tokens.Access,"",403)
 
 	var events string
-	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение журнала: %v",err)}
-	if want := "user_create panel-newcomer, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("журнал: %s, хотя %s",events,want)}
+	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
+	if want := "user_create panel-newcomer, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+}
+
+//аудит не пустой, а ключ нет
+func TestOpenAuditKeyLost(t *testing.T){
+	adminPool := openPanelDB(t,"TEST_DATABASE_URL")
+	openPanelDB(t,"TEST_APP_DATABASE_URL")
+	cfg := config.Config{DatabaseURL:os.Getenv("TEST_APP_DATABASE_URL"),AuditKeyFile:filepath.Join(t.TempDir(),"audit.key")}
+
+	first,err := openAuditKey(t.Context(),cfg)
+	if err != nil{t.Fatalf("первый запуск: %v",err)}
+	second,err := openAuditKey(t.Context(),cfg)
+	if err != nil || !bytes.Equal(first,second){t.Fatalf("второй запуск: другой ключ, %v",err)}
+
+	if _,err := adminPool.Exec(t.Context(),"INSERT INTO public.audit_log (event, success, addr, mac) VALUES ('login', false, '192.0.2.70', sha256('test'))"); err != nil{t.Fatalf("запись: %v",err)}
+	t.Cleanup(func(){if _,err := adminPool.Exec(context.Background(),"DELETE FROM public.audit_log WHERE addr = '192.0.2.70'"); err != nil{t.Errorf("очистка: %v",err)}})
+	if err := os.Remove(cfg.AuditKeyFile); err != nil{t.Fatalf("удаление ключа: %v",err)}
+	if _,err := openAuditKey(t.Context(),cfg); !errors.Is(err,errAuditKeyLost){t.Fatalf("ключ пропал: %v, хотя errAuditKeyLost",err)}
 }

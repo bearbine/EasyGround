@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5"
 )
 //===================================================
 // создаем пул и проверяем доступность постгре
 // если все пройшло норм то код обязан закрыть пулу
-func Open(ctx context.Context, connectionString string)(*pgxpool.Pool, error){
+func Open(ctx context.Context, connectionString string,auditKey []byte)(*pgxpool.Pool, error){
 	config, err := pgxpool.ParseConfig(connectionString)
 	if err != nil {
 		// ошибка разбора может иметь в себе строку подключение с паролем
@@ -20,6 +21,12 @@ func Open(ctx context.Context, connectionString string)(*pgxpool.Pool, error){
 
 	//начальное ограничение, потом буду менять но пока что остановлюсь на этом
 	config.MaxConns = 4
+
+	//ключ аудита лежит рядом с каждым подключением
+	config.AfterConnect = func(ctx context.Context,conn *pgx.Conn) error{
+		conn.PgConn().CustomData()[auditKeyName] = auditKey
+		return nil
+	}
 
 	//ограничаем время для первоначального подключения
 	connectCtx, cancel := context.WithTimeout(ctx,5*time.Second)

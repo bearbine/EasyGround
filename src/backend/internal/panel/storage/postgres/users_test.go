@@ -353,15 +353,15 @@ func TestUserStoreAudit(t *testing.T){
 
 	broken := actor
 	broken.Addr = netip.Addr{}
-	if err := store.SetDisabled(ctx,broken,user.ID,true); err == nil{t.Fatal("отключил без записи в журнал")}
+	if err := store.SetDisabled(ctx,broken,user.ID,true); err == nil{t.Fatal("отключил без записи в аудит")}
 	found,_,err := store.GetCredentials(ctx,"audit-act-user")
 	if err != nil{t.Fatalf("получение учетки: %v",err)}
-	if found.DisabledAt != nil{t.Fatal("журнал не записался, а учетка отключена")}
+	if found.DisabledAt != nil{t.Fatal("аудит не записался, а учетка отключена")}
 
 	rows,err := adminPool.Query(ctx,"SELECT event || ' ' || target FROM public.audit_log WHERE username = $1 AND addr = $2 AND success ORDER BY id",admin.Username,actor.Addr)
-	if err != nil{t.Fatalf("чтение журнала: %v",err)}
+	if err != nil{t.Fatalf("чтение аудита: %v",err)}
 	got,err := pgx.CollectRows(rows,pgx.RowTo[string])
-	if err != nil{t.Fatalf("чтение журнала: %v",err)}
+	if err != nil{t.Fatalf("чтение аудита: %v",err)}
 	want := []string{
 		"user_create audit-act-user",
 		"user_disable audit-act-user",
@@ -369,5 +369,5 @@ func TestUserStoreAudit(t *testing.T){
 		"password_reset audit-act-user",
 		"password_change audit-act-admin",
 	}
-	if !slices.Equal(got,want){t.Fatalf("журнал: %q, хотя %q",got,want)}
+	if !slices.Equal(got,want){t.Fatalf("аудит: %q, хотя %q",got,want)}
 }

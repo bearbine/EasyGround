@@ -270,7 +270,7 @@ func TestHostStoreAudit(t *testing.T){
 	if err != nil{t.Fatalf("создание: %v",err)}
 	if _,err := store.Rename(ctx,hostActor,host.ID,"audit-host-2"); err != nil{t.Fatalf("переименование: %v",err)}
 	if err := store.Delete(ctx,hostActor,host.ID); err != nil{t.Fatalf("удаление: %v",err)}
-	//не сказали, кто это: журнал не примет, хоста быть не должно
+	//не сказали, кто это: аудит не примет, хоста быть не должно
 	if _,err := store.Create(ctx,audit.Actor{},"audit-host"); err == nil{t.Fatal("создал без записи в аудит")}
 
 	var events string

@@ -17,11 +17,11 @@ func TestAuditStoreAddLogin(t *testing.T){
 
 	user,err := NewUserStore(appPool).Create(ctx,"audit-test-user",testPasswordHash,users.RoleUser)
 	if err != nil{t.Fatalf("создание юзера: %v",err)}
-	//удаляем учетку и записи журнала, созданные в тесте
+	//удаляем учетку и записи аудита, созданные в тесте
 	defer func(){
 		cleanupCtx,cleanupCancel := context.WithTimeout(context.Background(),5*time.Second)
 		defer cleanupCancel()
-		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE addr << '192.0.2.0/24'"); err != nil{t.Errorf("удаление записей журнала: %v",err)}
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE addr << '192.0.2.0/24'"); err != nil{t.Errorf("удаление записей аудита: %v",err)}
 		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.users WHERE id = $1::uuid",user.ID); err != nil{t.Errorf("удаление тестового юзера: %v",err)}
 	}()
 
@@ -37,7 +37,7 @@ func TestAuditStoreAddLogin(t *testing.T){
 		{"success","192.0.2.1","Audit-Test-User",true,"audit-test-user"},
 		//неверный пароль к существующей учетке: имя пишем
 		{"wrong_password","192.0.2.2","audit-test-user",false,"audit-test-user"},
-		//в поле имени ввели пароль: в журнале его быть не должно
+		//в поле имени ввели пароль: в аудите его быть не должно
 		{"password_as_name","192.0.2.3","my-secret-password",false,""},
 		//такое имя вообще не проходит по правилам
 		{"invalid_name","192.0.2.4","мой пароль",false,""},
@@ -62,7 +62,7 @@ func TestAuditStoreAddLogin(t *testing.T){
 }
 
 //повтор длинного токена
-//в журнале будет видно, кого откуда
+//в аудите будет видно, кого откуда
 func TestAuditStoreAddTokenReuse(t *testing.T){
 	ctx,adminPool,appPool := testDB(t)
 

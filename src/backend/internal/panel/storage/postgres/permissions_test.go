@@ -114,7 +114,7 @@ func TestAppRolePermissions(t *testing.T){
 			query: `UPDATE public.users SET role = 'admin' WHERE false`,
 		},
 		{
-			//запрещаем менять имя: по нему входят и его видно в журнале
+			//запрещаем менять имя: по нему входят и его видно в аудите
 			name: "users_update_username",
 			query: `UPDATE public.users SET username = 'other' WHERE false`,
 		},
@@ -130,17 +130,17 @@ func TestAppRolePermissions(t *testing.T){
 					VALUES ('login', false, '192.168.1.50', now())`,
 		},
 		{
-			//запрещаем менять записи журнала
+			//запрещаем менять записи аудита
 			name: "audit_update",
 			query: `UPDATE public.audit_log SET success = true WHERE false`,
 		},
 		{
-			//запрещаем удалять записи журнала
+			//запрещаем удалять записи аудита
 			name: "audit_delete",
 			query: `DELETE FROM public.audit_log WHERE false`,
 		},
 		{
-			//запрещаем очищать журнал целиком
+			//запрещаем очищать аудит целиком
 			name: "audit_truncate",
 			query: `TRUNCATE TABLE public.audit_log`,
 		},

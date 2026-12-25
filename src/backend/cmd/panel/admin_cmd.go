@@ -46,7 +46,7 @@ func runCreateAdmin(args []string) int{
 	ctx,cancel := context.WithTimeout(context.Background(),30*time.Second)
 	defer cancel()
 
-	pool,err := postgres.Open(ctx,cfg.DatabaseURL)
+	pool,err := postgres.Open(ctx,cfg.DatabaseURL,nil)
 	if err != nil{return fail(err)}
 	defer pool.Close()
 

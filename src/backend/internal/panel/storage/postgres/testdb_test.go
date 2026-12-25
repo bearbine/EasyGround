@@ -14,6 +14,9 @@ import(
 //кто делает действия с хостами в тестах
 var hostActor = audit.Actor{Username:"test-host-admin",Addr:netip.MustParseAddr("192.0.2.60")}
 
+//ключ аудита 
+var testAuditKey = []byte("kakzejazajebalsa-pisat-etot-kod-suka-nowyj-god-a-ja-puszy-kod")
+
 //=====================================
 // получаем строку подключение к тестдб 
 //envName говорит че за роль у нас, если нету то скип
@@ -37,7 +40,7 @@ func testDatabaseURL(t *testing.T, envName string)string{
 func openTestDB(t*testing.T, ctx context.Context, envName, wantUser string)*pgxpool.Pool{
 	t.Helper()
 
-	pool,err := Open(ctx, testDatabaseURL(t, envName))
+	pool,err := Open(ctx, testDatabaseURL(t, envName),testAuditKey)
 	if err != nil{t.Fatalf("подключение к тестовой: %v", err)}
 	t.Cleanup(pool.Close)
 
@@ -68,7 +71,7 @@ func testDB(t *testing.T)(context.Context, *pgxpool.Pool,*pgxpool.Pool){
 	t.Cleanup(func(){
 		cleanupCtx,cancel := context.WithTimeout(context.Background(),5*time.Second)
 		defer cancel()
-		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE username = $1",hostActor.Username); err != nil{t.Errorf("очистка журнала: %v",err)}
+		if _,err := adminPool.Exec(cleanupCtx,"DELETE FROM public.audit_log WHERE username = $1",hostActor.Username); err != nil{t.Errorf("очистка аудита: %v",err)}
 	})
 	return ctx,adminPool,appPool
 }

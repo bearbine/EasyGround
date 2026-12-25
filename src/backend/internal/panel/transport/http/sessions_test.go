@@ -117,7 +117,7 @@ func TestRefreshFailure(t *testing.T){
 		//похоже на кражу: ответ такой же, но в аудите есть имя и адрес
 		{"reused",auth.ErrTokenReused,nil,http.StatusUnauthorized,"войдите заново\n",[]reuseRecord{{"admin","192.0.2.10"}}},
 		//аудит не записался: сессия уже закрыта, ответ не меняем
-		{"journal_error",auth.ErrTokenReused,errors.New("секрет журнала"),http.StatusUnauthorized,"войдите заново\n",[]reuseRecord{{"admin","192.0.2.10"}}},
+		{"journal_error",auth.ErrTokenReused,errors.New("секрет аудита"),http.StatusUnauthorized,"войдите заново\n",[]reuseRecord{{"admin","192.0.2.10"}}},
 		//сбой базы: токен ни при чем, причина наружу не выходит
 		{"store_error",errors.New("секрет базы"),nil,http.StatusInternalServerError,"не удалось обновить сессию\n",nil},
 	}

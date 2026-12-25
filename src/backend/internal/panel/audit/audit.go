@@ -22,6 +22,8 @@ const(
 	HostCreate Event = "host_create"// добавил хост
 	HostRename Event = "host_rename"//переименовал
 	HostDelete Event = "host_delete"//удалил
+	Login Event = "login" //вход или попытка входа
+	TokenReuse Event = "token_reuse" //повтор старого токена
 )
 
 //==============================================

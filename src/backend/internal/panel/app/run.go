@@ -18,8 +18,12 @@ import (
 //запускаем сервер. работаем до ошибки или отмены
 func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger) error {
 	if err := checkAddr(addr); err != nil{return err}
+	//ключ нужен до подключение
+	//без него ниче в аудите не будет
+	auditKey,err := openAuditKey(ctx,cfg)
+	if err != nil{return err}
 	//создаем пул и проверяем соединение до запуска сервера
-	pool, err := postgres.Open(ctx, cfg.DatabaseURL)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL,auditKey)
 	if err !=nil{return err}
 	defer pool.Close()
 	logger.Info("Подключение к PostgreSQL УСТАНОВЛЕНО")

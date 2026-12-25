@@ -117,7 +117,7 @@ func TestLoginFailure(t *testing.T){
 		//сбой базы: причина наружу не выходит
 		{"store_error",errors.New("секрет базы"),nil,http.StatusInternalServerError,"не удалось войти\n",nil},
 		//пароль верный, но аудит не записался: не пускаем
-		{"journal_error",nil,errors.New("секрет журнала"),http.StatusInternalServerError,"не удалось войти\n",[]loginRecord{{"Admin","192.0.2.10",true}}},
+		{"journal_error",nil,errors.New("секрет аудита"),http.StatusInternalServerError,"не удалось войти\n",[]loginRecord{{"Admin","192.0.2.10",true}}},
 	}
 
 	for _,tt := range tests{
