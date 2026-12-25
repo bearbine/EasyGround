@@ -17,6 +17,8 @@ type fakeUserStore struct{
 	list []users.User
 	err error
 	hash string 
+	userID string
+	accessHash []byte
 }
 
 func(s *fakeUserStore) List(ctx context.Context)([]users.User,error){return s.list,s.err}
@@ -27,6 +29,12 @@ func(s *fakeUserStore) CreateTemporary(ctx context.Context,username string,passw
 	s.hash = passwordHash
 
 	return users.User{ID:"1",Username:username,Role:role},nil
+}
+
+func (s *fakeUserStore) ChangePassword(ctx context.Context,userID string,passwordHash string, accessHash []byte) error{
+	if s.err != nil{return s.err}
+	s.userID,s.hash,s.accessHash = userID,passwordHash,accessHash
+	return nil
 }
 //======================================================================================
 

@@ -17,6 +17,7 @@ import(
 type UserStore interface{
 	List(ctx context.Context)([]users.User,error)
 	CreateTemporary(ctx context.Context,username string,passwordHash string, role users.Role)(users.User,error)
+	ChangePassword(ctx context.Context, userID string,passwordHash string, accessHash []byte) error
 }
 
 //реквест на создание от админа

@@ -52,6 +52,12 @@ func clientAddr(r *http.Request)(netip.Addr,error){
 	return addrPort.Addr().Unmap().WithZone(""),nil
 }
 
+//попытки кончились
+func tooManyAttempts(w http.ResponseWriter,wait time.Duration){
+	w.Header().Set("Retry-After",strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+	http.Error(w,"слишком много попыток, попробуйте позже",http.StatusTooManyRequests)
+}
+
 //вход по имени и паролю
 //без записи в аудит не пропускаю вообще
 func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
@@ -67,9 +73,7 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 			if err != nil{fail("адрес клиента",err);return}
 			if wait := limiter.Try(addr.String()); wait>0{
 				logger.Warn("вход отложен","addr",addr,"wait",wait,"request_id",RequestID(r.Context()))
-				w.Header().Set("Retry-After",strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-				http.Error(w,"слишком много попыток, попробуйте позже",http.StatusTooManyRequests)
-
+				tooManyAttempts(w,wait)
 				return
 			}
 

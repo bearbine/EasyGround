@@ -14,16 +14,19 @@ type Deps struct{
 	LoginJournal LoginJournal//аудит входов
 	Sessions SessionStore //сесиии и токены
 	Users UserStore//учетки панели
+	Breaches BreachChecker//проверка утечек
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
 func NewHandler(deps Deps) http.Handler{
-	mux := http.NewServeMux() 
+	mux := http.NewServeMux()
+	limiter := auth.NewLoginLimiter()//тормоз общий: вход и смена пароля
 	//открыто без входа
 	mux.HandleFunc("GET /healthz",health)//жива ли панель
-	mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,auth.NewLoginLimiter(),deps.Logger)))//вход и тормоз один на всю панель
+		mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,limiter,deps.Logger)))//вход и тормоз один на всю панель
 	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))//обмен длинного токена на новую пару
 	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))//выход, тела у запроса нет
+	mux.Handle("POST /api/password",requireLogin(deps.Sessions,deps.Logger,requireJSON(changePassword(deps.LoginChecker,deps.Users,deps.Breaches,limiter,deps.Logger))))//смена своего пароля	
 
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
