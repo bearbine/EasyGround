@@ -15,10 +15,11 @@ import(
 //хранит сессии
 //postgres.SessionStore
 type SessionStore interface{
-	Create(ctx context.Context,userID string, accessHash,refreshHash []byte) error
+	Create(ctx context.Context,userID string,keyHash,accessHash,refreshHash []byte) error
 	Refresh(ctx context.Context, oldHash,accessHash,refreshHash []byte)(users.User,error)
 	Close(ctx context.Context,accessHash []byte) error
 	FindUser(ctx context.Context,accessHash []byte)(users.User,error)
+	FindKey(ctx context.Context,tokenHash []byte)([]byte,string,error)
 }
 
 //что присылает клиент на обмен
@@ -35,7 +36,7 @@ type refreshResponse struct{
 //==========================================================
 
 //обмен длинного на новую пару
-func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) http.HandlerFunc{
+func refresh(sessions SessionStore,used *auth.UsedProofs,journal LoginJournal,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
 		var request refreshRequest
 		if !readJSON(w,r,&request){return}
@@ -46,7 +47,8 @@ func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) htt
 		}
 		addr,err := clientAddr(r)
 		if err != nil{fail("адрес клиента",err); return}
-
+		if err := checkDevice(r,sessions,used,request.RefreshToken,currentProof(r.Context()),logger); err != nil{deviceDenied(w,r,err,logger);return}
+		
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)
 		defer cancel()
 
@@ -81,7 +83,7 @@ func refresh(sessions SessionStore,journal LoginJournal,logger *slog.Logger) htt
 //при просроченном или повторном даст 204
 func logout(sessions SessionStore,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
-		token,ok := bearerToken(r)
+		token,ok := headerToken(r)
 		if !ok{unauthorized(w); return}
 
 		ctx,cancel := context.WithTimeout(context.WithoutCancel(r.Context()),5*time.Second)

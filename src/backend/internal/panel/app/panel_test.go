@@ -14,6 +14,9 @@ import(
 	"bytes"
 	"errors"
 	"path/filepath"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
@@ -122,13 +125,29 @@ func TestPanel(t *testing.T){
 	//последний ответ
 	var last string
 
+	//device подписывает запросы, у вора ключ свой
+	device,errDevice := ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
+	thief,errThief := ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
+	if err := errors.Join(errDevice,errThief); err != nil{t.Fatalf("ключи девайсов: %v",err)}
+	
+	//последняя слюна
+	var proof string
+
+	replay := false//шлем старую слюну еще раз
+
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
 		t.Helper()
 		r,err := http.NewRequestWithContext(t.Context(),method,url+path,strings.NewReader(body))
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		r.Header.Set("Content-Type","application/json")
-		if token != ""{r.Header.Set("Authorization","Bearer "+token)}
+		if token != ""{r.Header.Set("Authorization","DPoP "+token)}
+		if !replay{
+			route,_,_ := strings.Cut(path,"?")
+			proof,err = auth.SignProof(device,auth.SignedRequest{Method:method,URL:url+route,Token:token},time.Now())
+			if err != nil{t.Fatalf("%s: подпись: %v",step,err)}
+		}
+		r.Header.Set("DPoP",proof)
 		response,err := http.DefaultClient.Do(r)
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		defer response.Body.Close()
@@ -136,7 +155,7 @@ func TestPanel(t *testing.T){
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		last = string(answer)
 		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
-		if path == "/api/login" && status == 200 || path == "/api/refresh" || status == 201 || strings.HasSuffix(path,"/password") && status == 200{
+		if path == "/api/login" && status == 200 || path == "/api/refresh" && status == 200 || status == 201 || strings.HasSuffix(path,"/password") && status == 200{
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
 		}
 	}
@@ -146,6 +165,17 @@ func TestPanel(t *testing.T){
 	send("вход","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
 	send("хосты","GET","/api/hosts",tokens.Access,"",200)
 	send("юзеры","GET","/api/users",tokens.Access,"",200)
+	replay = true
+	send("та же слюна второй раз","GET","/api/users",tokens.Access,"",401)
+	proof = ""
+	send("токен без слюны","GET","/api/users",tokens.Access,"",401)
+	replay = false
+	own := device
+	device = thief//вор украл оба токена
+	send("вор с коротким","GET","/api/hosts",tokens.Access,"",401)
+	send("вор с длинным","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,401)
+	send("вор на выходе","POST","/api/logout",tokens.Access,"",401)
+	device = own
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
 	send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)

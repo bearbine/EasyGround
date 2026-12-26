@@ -91,9 +91,9 @@ func TestChangePasswordWithTemporary(t *testing.T){
 
 	r := httptest.NewRequest(http.MethodPost,"/api/password",strings.NewReader(`{"current_password":"old-password-123","new_password":"new-password-123"}`))
 	r.Header.Set("Content-Type","application/json")
-	r.Header.Set("Authorization","Bearer access-token")
+	r.Header.Set("Authorization","DPoP access-token")
 	w := httptest.NewRecorder()
 
-	handler.ServeHTTP(w,r)
+	handler.ServeHTTP(w,signed(r))
 	if w.Code != http.StatusNoContent{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,http.StatusNoContent,w.Body)}
 }

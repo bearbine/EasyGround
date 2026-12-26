@@ -13,7 +13,7 @@ import(
 )
 
 //какой заголовок принимаем, а какой нет
-func TestBearerToken(t *testing.T){
+func TestHeaderToken(t *testing.T){
 	tests := []struct{
 		name string
 		header string
@@ -21,15 +21,15 @@ func TestBearerToken(t *testing.T){
 		ok bool
 	}{
 		//обычный запрос
-		{"valid","Bearer abc","abc",true},
-		//по стандарту регистр слова Bearer не важен
-		{"lowercase","bearer abc","abc",true},
+		{"valid","DPoP abc","abc",true},
+		//по стандарту регистр слова DPoP не важен
+		{"lowercase","dpop abc","abc",true},
 		//заголовка нет
 		{"missing","","",false},
 		//слово есть, токена нет
-		{"no_token","Bearer","",false},
-		{"empty_token","Bearer ","",false},
-		//токен без слова Bearer
+		{"no_token","DPoP","",false},
+		{"empty_token","DPoP ","",false},
+		//токен без слова DPoP
 		{"no_scheme","abc","",false},
 		//другой способ входа
 		{"basic","Basic abc","",false},
@@ -38,7 +38,7 @@ func TestBearerToken(t *testing.T){
 		t.Run(tt.name,func(t*testing.T){
 			r := httptest.NewRequest(http.MethodGet,"/",nil)
 			r.Header.Set("Authorization",tt.header)
-			token,ok := bearerToken(r)
+			token,ok := headerToken(r)
 			if token != tt.token || ok != tt.ok{t.Fatalf("получили %q %t, хотя %q, %t",token,ok,tt.token,tt.ok)}
 		})
 	}
@@ -57,13 +57,13 @@ func TestRequireLogin(t *testing.T){
 		found [][]byte
 	}{
 		//токен действует: запрос дошел до обработчика
-		{"success","Bearer access-token",nil,http.StatusOK,"admin","",tokenHash},
+		{"success","DPoP access-token",nil,http.StatusOK,"admin","",tokenHash},
 		//без токена базу даже не спрашиваем
-		{"no_token","",nil,http.StatusUnauthorized,"войдите заново\n","Bearer",nil},
+		{"no_token","",nil,http.StatusUnauthorized,"войдите заново\n","DPoP",nil},
 		//токен неизвестен, просрочен или сессия закрыта
-		{"invalid","Bearer access-token",auth.ErrInvalidToken,http.StatusUnauthorized,"войдите заново\n","Bearer",tokenHash},
+		{"invalid","DPoP access-token",auth.ErrInvalidToken,http.StatusUnauthorized,"войдите заново\n","DPoP",tokenHash},
 		//сбой базы: не пускаем, причина наружу не выходит
-		{"store_error","Bearer access-token",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось проверить вход\n","",tokenHash},
+		{"store_error","DPoP access-token",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось проверить вход\n","",tokenHash},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){

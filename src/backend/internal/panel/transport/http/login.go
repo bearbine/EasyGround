@@ -97,8 +97,7 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 
 			accessToken,accessHash := auth.NewToken()
 			refreshToken,refreshHash := auth.NewToken()
-			if err := sessions.Create(ctx,user.ID,accessHash,refreshHash); err != nil{fail("создание сессии",err); return}
-
+			if err := sessions.Create(ctx,user.ID,currentProof(r.Context()).KeyHash,accessHash,refreshHash); err != nil{fail("создание сессии",err); return}
 			//#nosec G117 
 			//НЕ СТИРАТЬ ИНАЧЕ УПАДЕТ CI
 			body,err := json.Marshal(loginResponse{

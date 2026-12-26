@@ -202,7 +202,7 @@ func TestUserStoreCreateTemporary(t *testing.T){
 	sessions := NewSessionStore(appPool)
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := sessions.Create(ctx,temporary.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	if err := sessions.Create(ctx,temporary.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 	user,err = sessions.FindUser(ctx,accessHash)
 	if err != nil{t.Fatalf("поиск по токену: %v",err)}
 	if user.TempPasswordUntil == nil{t.Fatal("при проверке токена срок потерялся")}
@@ -221,7 +221,7 @@ func TestUserStoreChangePassword(t *testing.T){
 	enter := func(userID string)[]byte{
 		_,accessHash := auth.NewToken()
 		_,refreshHash := auth.NewToken()
-		if err := sessions.Create(ctx,userID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+		if err := sessions.Create(ctx,userID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 		
 		return accessHash
 	}
@@ -251,7 +251,7 @@ func TestUserStoreSetDisabled(t *testing.T){
 	sessions := NewSessionStore(appPool)
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := sessions.Create(ctx,user.ID,accessHash,refreshHash);
+	if err := sessions.Create(ctx,user.ID,testKeyHash,accessHash,refreshHash);
 	err != nil{t.Fatalf("создание сессии: %v",err)}
 
 	store := NewUserStore(appPool)
@@ -312,7 +312,7 @@ func TestUserStoreResetPassword(t *testing.T){
 	sessions := NewSessionStore(appPool)
 	_,accessHash := auth.NewToken()
 	_,refresHash := auth.NewToken()
-	if err := sessions.Create(ctx,user.ID,accessHash,refresHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	if err := sessions.Create(ctx,user.ID,testKeyHash,accessHash,refresHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 	
 	store := NewUserStore(appPool)
 	newHash := "$argon2id$reset"

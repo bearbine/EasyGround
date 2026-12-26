@@ -16,16 +16,18 @@ type Deps struct{
 	Users UserStore//учетки панели
 	Breaches BreachChecker//проверка утечек
 	Audit AuditReader//чтение аудита
+	URL string//адрес панели, как его видит клиент	
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
 func NewHandler(deps Deps) http.Handler{
 	mux := http.NewServeMux()
 	limiter := auth.NewLoginLimiter()//тормоз общий: вход и смена пароля
+	used := auth.NewUsedProofs()//юзаные слюны
 	//открыто без входа
-	mux.HandleFunc("GET /healthz",health)//жива ли панель
-		mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,limiter,deps.Logger)))//вход и тормоз один на всю панель
-	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,deps.LoginJournal,deps.Logger)))//обмен длинного токена на новую пару
+	
+	mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Sessions,deps.LoginJournal,limiter,deps.Logger)))//вход и тормоз один на всю панель
+	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,used,deps.LoginJournal,deps.Logger)))//обмен длинного токена на новую пару
 	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))//выход, тела у запроса нет
 	mux.Handle("POST /api/password",requireLogin(deps.Sessions,deps.Logger,requireJSON(changePassword(deps.LoginChecker,deps.Users,deps.Breaches,limiter,deps.Logger))))//смена своего пароля	
 
@@ -45,6 +47,9 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("GET /api/audit",listAudit(deps.Audit,deps.Logger))//просмотр аудита	
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(requireAdmin(closed))))//вход, свой пароль, роль админа
 
-	//оборачивание всех маршрутов
-	return requestLogging(deps.Logger,mux)
+	root := http.NewServeMux()
+	root.HandleFunc("GET /healthz",health)//жива ли панель (слюна не надо)
+	root.Handle("/api/",requireProof(deps.URL,deps.Sessions,used,deps.Logger,mux))//слюна девайса на каждом запросе
+	
+	return requestLogging(deps.Logger,root)
 }

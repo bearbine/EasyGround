@@ -48,7 +48,7 @@ func TestSessionStoreCreate(t *testing.T){
 
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := NewSessionStore(appPool).Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	if err := NewSessionStore(appPool).Create(ctx,user.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 	cases := []struct{
 		kind string
 		hash []byte
@@ -88,7 +88,7 @@ func TestSessionStoreCreateRollback(t *testing.T){
 	//первая сессия занимает хеш, на нем и сломаются нексты
 	_,busyHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := store.Create(ctx,user.ID,busyHash,refreshHash); err != nil{t.Fatalf("первая сессия: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,busyHash,refreshHash); err != nil{t.Fatalf("первая сессия: %v",err)}
 	_,freeHash := auth.NewToken()
 	
 	cases := []struct{
@@ -102,7 +102,7 @@ func TestSessionStoreCreateRollback(t *testing.T){
 	}
 	for _,tc := range cases{
 		t.Run(tc.name,func(t *testing.T){
-			err := store.Create(ctx,user.ID,tc.accessHash,tc.refreshHash)
+			err := store.Create(ctx,user.ID,testKeyHash,tc.accessHash,tc.refreshHash)
 			pgErr,ok := errors.AsType[*pgconn.PgError](err)
 			if !ok || pgErr.Code != "23505"{t.Fatalf("ошибка: %v,хотя ждал 23505",err)}
 
@@ -128,7 +128,7 @@ func TestSessionStoreFindUser(t *testing.T){
 
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сесии: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сесии: %v",err)}
 
 	found,err := store.FindUser(ctx,accessHash)
 	if err != nil{t.Fatalf("поиск по короткому токену: %v",err)}
@@ -175,7 +175,7 @@ func TestSessionStoreRejects(t *testing.T){
 			user := newSessionUser(t,ctx,adminPool,appPool,tc.name)
 			_,accessHash := auth.NewToken()
 			_,refreshHash := auth.NewToken()
-			if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+			if err := store.Create(ctx,user.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 			//сначала токен рабочий, иначе отказ ничего не доказывает
 			if _,err := store.FindUser(ctx,accessHash); err != nil{t.Fatalf("рабочий токен: %v",err)}
 
@@ -199,7 +199,7 @@ func TestSessionStoreRefresh(t *testing.T){
 
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 
 	for i := range 2{
 		_,newAccess := auth.NewToken()
@@ -242,7 +242,7 @@ func TestSessionStoreRefreshReuse(t *testing.T){
 
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
-	if err := store.Create(ctx,user.ID,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
 
 	//первый с чистым обменом
 	_,newAccess := auth.NewToken()
@@ -276,10 +276,10 @@ func TestSessionStoreClose(t *testing.T){
 
 	_,phoneAccess := auth.NewToken()
 	_,phoneRefresh := auth.NewToken()
-	if err := store.Create(ctx,user.ID,phoneAccess,phoneRefresh); err != nil{t.Fatalf("сессия телефона: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,phoneAccess,phoneRefresh); err != nil{t.Fatalf("сессия телефона: %v",err)}
 	_,pcAccess := auth.NewToken()
 	_,pcRefresh := auth.NewToken()
-	if err := store.Create(ctx,user.ID,pcAccess,pcRefresh); err != nil{t.Fatalf("сессия пк: %v",err)}
+	if err := store.Create(ctx,user.ID,testKeyHash,pcAccess,pcRefresh); err != nil{t.Fatalf("сессия пк: %v",err)}
 
 	//короткий токен просрочен, выйти можно всегда
 	if _,err := adminPool.Exec(ctx,"UPDATE public.session_tokens SET expires_at = now() WHERE hash = $1",phoneAccess); err != nil{t.Fatalf("срок токена: %v",err)}
@@ -318,7 +318,7 @@ func TestSessionStoreDeleteEnded(t *testing.T){
 	for i,tc := range cases{
 		_,access[i] = auth.NewToken()
 		_,refresh[i] = auth.NewToken()
-		if err := store.Create(ctx,user.ID,access[i],refresh[i]); err != nil{t.Fatalf("создание сессии: %v",err)}
+		if err := store.Create(ctx,user.ID,testKeyHash,access[i],refresh[i]); err != nil{t.Fatalf("создание сессии: %v",err)}
 		if tc.change == ""{continue}
 		if _,err := adminPool.Exec(ctx,tc.change,access[i]); err != nil{t.Fatalf("подготовка %s: %v",tc.name,err)}
 	}

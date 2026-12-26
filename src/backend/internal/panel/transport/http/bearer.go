@@ -16,10 +16,10 @@ import(
 type userKey struct{} //ключ юзера в контексте
 //=================================================
 
-//достает токен из заголовка Authorization: Bearer <токен>
-func bearerToken(r *http.Request)(string,bool){
+//достает токен из заголовка Authorization: DPoP <токен>
+func headerToken(r *http.Request)(string,bool){
 	scheme,token,_ := strings.Cut(r.Header.Get("Authorization")," ")
-	if !strings.EqualFold(scheme,"Bearer") || token == ""{return "",false}
+	if !strings.EqualFold(scheme,"DPoP") || token == ""{return "",false}
 	
 	return token,true
 }
@@ -40,14 +40,14 @@ func currentActor(r *http.Request) audit.Actor{
 
 //отказ
 func unauthorized(w http.ResponseWriter){
-	w.Header().Set("WWW-Authenticate","Bearer")
+	w.Header().Set("WWW-Authenticate","DPoP")
 	http.Error(w,"войдите заново",http.StatusUnauthorized)
 }
 
 //пускает дальше ток с действующим коротким
 func requireLogin(sessions SessionStore,logger *slog.Logger,next http.Handler) http.Handler{
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-		token,ok := bearerToken(r)
+		token,ok := headerToken(r)
 		if !ok{unauthorized(w);return}
 
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)

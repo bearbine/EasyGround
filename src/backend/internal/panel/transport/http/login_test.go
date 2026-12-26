@@ -58,7 +58,7 @@ func sendLogin(handler http.Handler) *httptest.ResponseRecorder{
 	r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
 	r.RemoteAddr = "192.0.2.10:50000"
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	handler.ServeHTTP(w,signed(r))
 
 	return w
 }
@@ -238,7 +238,7 @@ func TestLoginRoute(t *testing.T){
 			r := httptest.NewRequest(http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
 			r.Header.Set("Content-Type",tt.contentType)
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			handler.ServeHTTP(w,signed(r))
 			if w.Code != tt.status{t.Fatalf("статус: %d,хотя %d",w.Code,tt.status)}
 		})
 	}

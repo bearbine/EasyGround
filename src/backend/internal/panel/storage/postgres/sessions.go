@@ -21,14 +21,14 @@ func NewSessionStore(pool *pgxpool.Pool) *SessionStore{return &SessionStore{pool
 
 //создает сессию и два токена
 //по правилу все три либо ни одного в транзакции
-func (s *SessionStore) Create(ctx context.Context,userID string, accessHash,refreshHash []byte) error{
+func (s *SessionStore) Create(ctx context.Context,userID string, keyHash,accessHash,refreshHash []byte) error{
 	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
 		var sessionID string
 		err := tx.QueryRow(ctx,`
-			INSERT INTO public.sessions (user_id, expires_at)
-			VALUES ($1::uuid, now() + $2::interval)
+			INSERT INTO public.sessions (user_id, expires_at, key_hash)
+			VALUES ($1::uuid, now() + $2::interval, $3)
 			RETURNING id::text
-		`,userID,auth.SessionTTL).Scan(&sessionID)
+		`,userID,auth.SessionTTL,keyHash).Scan(&sessionID)
 		if err != nil{return err}
 
 		return addTokens(ctx,tx,sessionID,accessHash,refreshHash)
@@ -150,4 +150,22 @@ func (s *SessionStore) DeleteEnded(ctx context.Context)(int64,error){
 	if err != nil{return 0,fmt.Errorf("чистка сессий: %w",err)}
 	
 	return result.RowsAffected(),nil
+}
+
+//какому девайсу выдан токен и чей он
+func (s *SessionStore) FindKey(ctx context.Context,tokenHash []byte)([]byte,string,error){
+	var keyHash []byte
+	var username string
+
+	err := s.pool.QueryRow(ctx,`
+		SELECT s.key_hash, u.username
+		FROM public.session_tokens t
+		JOIN public.sessions s ON s.id = t.session_id
+		JOIN public.users u ON u.id = s.user_id
+		WHERE t.hash = $1
+	`,tokenHash).Scan(&keyHash,&username)
+	if errors.Is(err,pgx.ErrNoRows){return nil,"",auth.ErrInvalidToken}
+	if err != nil{return nil,"",fmt.Errorf("поиск ключа девайса: %w",err)}
+
+	return keyHash,username,nil
 }

@@ -9,10 +9,14 @@ import(
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 //кто делает действия с хостами в тестах
 var hostActor = audit.Actor{Username:"test-host-admin",Addr:netip.MustParseAddr("192.0.2.60")}
+
+//отпечаток девайса для сессий
+var testKeyHash = auth.HashToken("test-device")
 
 //ключ аудита 
 var testAuditKey = []byte("kakzejazajebalsa-pisat-etot-kod-suka-nowyj-god-a-ja-puszy-kod")

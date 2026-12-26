@@ -59,7 +59,7 @@ func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,
 
 		hash,err := auth.HashPassword(request.NewPassword)
 		if err != nil{fail("хеш нового пароля",err);return}
-		token,_ := bearerToken(r)//requireLogin ПРОВЕРИЛ УЖЕ
+		token,_ := headerToken(r)//requireLogin ПРОВЕРИЛ УЖЕ
 		if err := store.ChangePassword(ctx,currentActor(r),hash,auth.HashToken(token)); err != nil{fail("смена пароля",err);return}
 		w.WriteHeader(http.StatusNoContent)
 		

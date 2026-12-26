@@ -161,6 +161,11 @@ func TestAppRolePermissions(t *testing.T){
 			query: `UPDATE public.sessions SET expires_at = now() WHERE false`,
 		},
 		{
+			//запрещаем привязать сессию к другому девайсу
+			name: "sessions_update_key_hash",
+			query: `UPDATE public.sessions SET key_hash = '' WHERE false`,
+		},
+		{
 			//запрещаем подменять хеш токена
 			name: "tokens_update_hash",
 			query: `UPDATE public.session_tokens SET hash = '' WHERE false`,

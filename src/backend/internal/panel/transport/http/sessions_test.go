@@ -36,7 +36,7 @@ type fakeSessionStore struct{
 //=====================================================
 
 //запомнит сессию или ретурним ошибку
-func(s *fakeSessionStore) Create(ctx context.Context,userID string, accessHash,refreshHash []byte) error{
+func(s *fakeSessionStore) Create(ctx context.Context,userID string, keyHash,accessHash,refreshHash []byte) error{
 	if s.err != nil{return s.err}
 	s.created = append(s.created,sessionRecord{userID,accessHash,refreshHash})
 	
@@ -80,7 +80,7 @@ func sendRefresh(sessions *fakeSessionStore,journal *fakeLoginJournal) *httptest
 	r.Header.Set("Content-Type","application/json")
 	r.RemoteAddr = "192.0.2.10:50000"
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w,r)
+	handler.ServeHTTP(w,signed(r))
 	return w
 }
 
@@ -137,12 +137,13 @@ func TestRefreshFailure(t *testing.T){
 //запись будет аудит
 func TestRefreshReuseClientGone(t *testing.T){
 	journal := &fakeLoginJournal{}
-	handler := refresh(&fakeSessionStore{err:auth.ErrTokenReused},journal,slog.New(slog.DiscardHandler))
+	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),LoginJournal:journal,Sessions:&fakeSessionStore{err:auth.ErrTokenReused}})
 	ctx,cancel := context.WithCancel(t.Context())
 	cancel()
 	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/refresh",strings.NewReader(`{"refresh_token":"old-token"}`))
+	r.Header.Set("Content-Type","application/json")
 
-	handler.ServeHTTP(httptest.NewRecorder(),r)
+	handler.ServeHTTP(httptest.NewRecorder(),signed(r))
 	if len(journal.reuses) != 1{t.Fatalf("повторов в аудите: %d, хотя 1",len(journal.reuses))}
 }
 
@@ -157,11 +158,11 @@ func TestLogout(t *testing.T){
 		closed [][]byte
 	}{
 		//сессия закрыта, тела у ответа нет
-		{"success","Bearer access-token",nil,http.StatusNoContent,"",[][]byte{auth.HashToken("access-token")}},
+		{"success","DPoP access-token",nil,http.StatusNoContent,"",[][]byte{auth.HashToken("access-token")}},
 		//без токена непонятно, что закрывать
 		{"no_token","",nil,http.StatusUnauthorized,"войдите заново\n",nil},
 		//сбой базы: сессия жива, об этом надо сказать
-		{"store_error","Bearer access-token",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось выйти\n",nil},
+		{"store_error","DPoP access-token",errors.New("секрет базы"),http.StatusInternalServerError,"не удалось выйти\n",nil},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
@@ -173,7 +174,7 @@ func TestLogout(t *testing.T){
 			r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/logout",nil)
 			r.Header.Set("Authorization",tt.header)
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			handler.ServeHTTP(w,signed(r))
 
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}

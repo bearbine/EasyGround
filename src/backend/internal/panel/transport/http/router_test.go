@@ -52,7 +52,7 @@ func TestRoutes(t *testing.T){
 			//делаем запрос без тема и записываем в память
 			r := httptest.NewRequest(tt.method, tt.path, nil)
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,r)
+			handler.ServeHTTP(w,signed(r))
 
 			if w.Code != tt.status {
 				t.Fatalf("статус: получил %d, хотя %d", w.Code, tt.status)
@@ -65,8 +65,8 @@ func TestRoutes(t *testing.T){
 func loggedInHandler(logger *slog.Logger,store HostStore) http.Handler{
 		handler := NewHandler(Deps{Logger:logger,Hosts:store,Sessions:&fakeSessionStore{user:users.User{Role:users.RoleAdmin}}})
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
-		r.Header.Set("Authorization","Bearer access-token")
-		handler.ServeHTTP(w,r)
+		r.Header.Set("Authorization","DPoP access-token")
+		handler.ServeHTTP(w,signed(r))
 	})
 }
 
@@ -87,7 +87,7 @@ func TestRoutesRequireLogin(t *testing.T){
 	for _,tt := range tests{
 		t.Run(tt.method+tt.path,func(t *testing.T){
 			w := httptest.NewRecorder()
-			handler.ServeHTTP(w,httptest.NewRequest(tt.method,tt.path,nil))
+			handler.ServeHTTP(w,signed(httptest.NewRequest(tt.method,tt.path,nil)))
 			if w.Code != http.StatusUnauthorized{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusUnauthorized)}
 		})
 	}
@@ -112,10 +112,10 @@ func TestRoutesRequireAdmin(t *testing.T){
 			sessions := &fakeSessionStore{user:users.User{Role:tt.role}}
 			handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Hosts:emptyHostStore{},Sessions:sessions})
 			r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
-			r.Header.Set("Authorization","Bearer access-token")
+			r.Header.Set("Authorization","DPoP access-token")
 			w := httptest.NewRecorder()
 			
-			handler.ServeHTTP(w,r)
+			handler.ServeHTTP(w,signed(r))
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 		})
@@ -129,9 +129,9 @@ func sendAdmin(deps Deps,method,path,body string) *httptest.ResponseRecorder{
 	
 	r := httptest.NewRequest(method,path,strings.NewReader(body))
 	r.Header.Set("Content-Type","application/json")
-	r.Header.Set("Authorization","Bearer access-token")
+	r.Header.Set("Authorization","DPoP access-token")
 	w := httptest.NewRecorder()
-	NewHandler(deps).ServeHTTP(w,r)
+	NewHandler(deps).ServeHTTP(w,signed(r))
 
 	return w
 }
@@ -145,10 +145,10 @@ func TestRoutesRequireOwnPassword(t *testing.T){
 	sessions := &fakeSessionStore{user:users.User{Role:users.RoleAdmin,TempPasswordUntil:&until}}
 	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Hosts:emptyHostStore{},Sessions:sessions})
 	r := httptest.NewRequest(http.MethodGet,"/api/hosts",nil)
-	r.Header.Set("Authorization","Bearer access-token")
+	r.Header.Set("Authorization","DPoP access-token")
 	w := httptest.NewRecorder()
 
-	handler.ServeHTTP(w,r)
+	handler.ServeHTTP(w,signed(r))
 	if w.Code != http.StatusForbidden{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusForbidden)}
 	if got := w.Body.String(); got != "сначала смените пароль\n"{t.Fatalf("ответ: %q, хотя сначала смените пароль",got)}
 }
