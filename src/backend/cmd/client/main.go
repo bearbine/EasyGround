@@ -36,7 +36,7 @@ func run() int{
 		if !ok || len(words) > 0 && words[0] == "exit"{break}
 		if len(words) == 0{continue}
 
-		err := command(ctx,panel,words)
+		err := command(ctx,panel,input,words)
 		if errors.Is(err,client.ErrLoginAgain){
 			fmt.Println("сессия кончилась, войди заново")
 			err = login(ctx,panel,input)

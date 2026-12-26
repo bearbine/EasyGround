@@ -9,24 +9,35 @@ import(
 	"strings"
 	"text/tabwriter"
 	"time"
+	"strconv"
+	"bufio"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"
 	"github.com/bearbine/EasyGround/src/backend/internal/terminal"
 )
 
 const help = `
-hosts                   список хостов
-add <название>          добавить хост
-rename <id> <название>  переименовать хост
-delete <id>             удалить хост
-users                   список учеток
-user-add <имя> <роль>   создать учетку, роль admin или user
-disable <id>            отключить учетку
-enable <id>             включить учетку
-reset <id>              выдать темповый пароль
-password                сменить свой пароль
-audit                   последние записи аудита
-exit                    выйти
+хосты
+  hosts                   список
+  add <название>          добавить
+  rename <id> <название>  переименовать
+  delete <id>             удалить
+
+серверы
+  servers                 список
+  server-add ...          создать
+
+юзеры
+  users                   список
+  user-add <имя> <роль>   создать, роль admin или user
+  disable <id>            отключить
+  enable <id>             включить
+  reset <id>              выдать темповый пароль
+
+прочее
+  password                сменить свой пароль
+  audit                   последние записи аудита
+  exit                    выйти
 `
 
 var errUsage = errors.New("не так, набери help")
@@ -34,7 +45,7 @@ var errUsage = errors.New("не так, набери help")
 //========================================
 
 //выполняет одну команду
-func command(ctx context.Context,panel *client.Client,words []string) error{
+func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words []string) error{
 
 	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1}
 	if len(words) <= need[words[0]]{return errUsage}
@@ -63,6 +74,10 @@ func command(ctx context.Context,panel *client.Client,words []string) error{
 		return changePassword(ctx,panel)
 	case "audit":
 		return showAudit(ctx,panel)
+	case "servers":
+		return showServers(ctx,panel)
+	case "server-add":
+		return addServer(ctx,panel,input)
 	}
 	return errUsage
 }
@@ -149,4 +164,47 @@ func showAudit(ctx context.Context,panel *client.Client) error{
 		rows = append(rows,[]string{date(entry.CreatedAt),entry.Event,result,entry.Username,entry.Addr,entry.Target})
 	}
 	return table(rows)
+}
+
+//игровые серверы
+func showServers(ctx context.Context,panel *client.Client) error{
+	var servers []struct{
+		ID string `json:"id"`
+		Name string `json:"name"`
+		Owner string `json:"owner"`
+		Host string `json:"host"`
+		Port int `json:"port"`
+		Jar string `json:"jar"`
+		Java int `json:"java"`
+		Memory int `json:"memory"`
+		Cores int `json:"cores"`
+	}
+	if err := panel.Do(ctx,http.MethodGet,"/api/servers",nil,&servers); err != nil{return err}
+
+	rows := [][]string{{"ID","НАЗВАНИЕ","ХОЗЯИН","ПК","ПОРТ","НАСТРОЙКИ"}}
+	for _,s := range servers{
+		settings := fmt.Sprintf("%s, java %d, %d гб, ядер %d",s.Jar,s.Java,s.Memory,s.Cores)
+		rows = append(rows,[]string{s.ID,s.Name,s.Owner,s.Host,strconv.Itoa(s.Port),settings})
+	}
+	return table(rows)
+}
+
+//новый сервер
+func addServer(ctx context.Context,panel *client.Client,input *bufio.Scanner) error{
+	var args []string
+	for _,question := range []string{"id юзера: ","id пк: ","файл .jar: ","java (8, 17, 21, 25): ","память, гб: ","ядра: ","название: "}{
+		words,ok := ask(input,question)
+		if !ok{return errors.New("ввод закрыт")}
+		args = append(args,strings.Join(words," "))
+	}
+
+	java,errJava := strconv.Atoi(args[3])
+	memory,errMemory := strconv.Atoi(args[4])
+	cores,errCores := strconv.Atoi(args[5])
+	if errJava != nil || errMemory != nil || errCores != nil{return errors.New("java, память и ядра пиши числом")}
+
+	return panel.Do(ctx,http.MethodPost,"/api/servers",map[string]any{
+		"owner_id":args[0],"host_id":args[1],"jar":args[2],"java":java,"memory":memory,"cores":cores,
+		"name":args[6],
+	},nil)
 }
