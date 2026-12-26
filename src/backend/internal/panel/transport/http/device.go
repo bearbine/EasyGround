@@ -36,6 +36,10 @@ func checkDevice(r *http.Request,sessions SessionStore,used *auth.UsedProofs, to
 	if err != nil{return err}
 	if !bytes.Equal(keyHash,proof.KeyHash){
 		logger.Warn("токен с чужим ключом","username",username,"addr",r.RemoteAddr,"request_id",RequestID(r.Context()))
+		addr,err := clientAddr(r)
+		if err == nil{err = sessions.AddTokenStolen(ctx,auth.HashToken(token),username,addr)}
+		if err != nil{logger.Error("запись кражи","error",err,"request_id",RequestID(r.Context()))}
+
 		return errForeignKey
 	}
 	return used.Use(proof)
@@ -62,6 +66,7 @@ func requireProof(url string,sessions SessionStore,used *auth.UsedProofs,logger 
 		token,_ := headerToken(r)
 		//две слюны сразу тоже отказ
 		texts := r.Header.Values("DPoP")
+		if len(texts) == 0 && token != ""{deviceDenied(w,r,checkDevice(r,sessions,used,token,auth.Proof{},logger),logger);return}
 		if len(texts) != 1{deviceDenied(w,r,auth.ErrInvalidProof,logger);return}
 
 		proof,err := auth.CheckProof(texts[0],auth.SignedRequest{Method:r.Method,URL:url+r.URL.EscapedPath(),Token:token},time.Now())

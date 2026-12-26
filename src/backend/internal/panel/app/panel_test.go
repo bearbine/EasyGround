@@ -147,7 +147,7 @@ func TestPanel(t *testing.T){
 			proof,err = auth.SignProof(device,auth.SignedRequest{Method:method,URL:url+route,Token:token},time.Now())
 			if err != nil{t.Fatalf("%s: подпись: %v",step,err)}
 		}
-		r.Header.Set("DPoP",proof)
+		if proof != ""{r.Header.Set("DPoP",proof)}
 		response,err := http.DefaultClient.Do(r)
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		defer response.Body.Close()
@@ -207,6 +207,11 @@ func TestPanel(t *testing.T){
 	send("аудит с темповым","GET","/api/audit",tokens.Access,"",403)
 	send("аудит","GET","/api/audit?limit=5",admin,"",200)
 	if want := `"event":"password_reset","success":true,"username":"panel-test","addr":"127.0.0.1","target":"panel-newcomer"}`; !strings.Contains(last,want){t.Fatalf("аудит: %s, хотя есть %s",last,want)}
+
+	
+	var stolen int//вор пробовал четыре раза, а запись одна
+	if err := adminPool.QueryRow(t.Context(),"SELECT count(*) FROM public.audit_log WHERE event = 'token_stolen' AND username = $1 AND addr = '127.0.0.1'",panelUser).Scan(&stolen); err != nil{t.Fatalf("чтение краж: %v",err)}
+	if stolen != 1{t.Fatalf("краж в аудите: %d, хотя 1",stolen)}
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}

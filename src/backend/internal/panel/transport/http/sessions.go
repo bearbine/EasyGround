@@ -7,6 +7,7 @@ import(
 	"net/http"
 	"time"
 	"errors"
+	"net/netip"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
@@ -20,6 +21,7 @@ type SessionStore interface{
 	Close(ctx context.Context,accessHash []byte) error
 	FindUser(ctx context.Context,accessHash []byte)(users.User,error)
 	FindKey(ctx context.Context,tokenHash []byte)([]byte,string,error)
+	AddTokenStolen(ctx context.Context,tokenHash []byte,username string,addr netip.Addr) error
 }
 
 //что присылает клиент на обмен
@@ -48,7 +50,7 @@ func refresh(sessions SessionStore,used *auth.UsedProofs,journal LoginJournal,lo
 		addr,err := clientAddr(r)
 		if err != nil{fail("адрес клиента",err); return}
 		if err := checkDevice(r,sessions,used,request.RefreshToken,currentProof(r.Context()),logger); err != nil{deviceDenied(w,r,err,logger);return}
-		
+
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)
 		defer cancel()
 

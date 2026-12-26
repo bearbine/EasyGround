@@ -24,6 +24,7 @@ const(
 	HostDelete Event = "host_delete"//удалил
 	Login Event = "login" //вход или попытка входа
 	TokenReuse Event = "token_reuse" //повтор старого токена
+	TokenStolen Event = "token_stolen" //токен пришел не с овнер девайса
 )
 
 //==============================================

@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"net/http"
 	"time"
+	"net/netip"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
@@ -22,6 +23,11 @@ func signed(r *http.Request) *http.Request{
 
 	return r
 }
+
+//кражу проверяет TestPanel
+func (s *fakeSessionStore) AddTokenStolen(ctx context.Context,tokenHash []byte,username string, addr netip.Addr) error{return nil}
+
+//================================================
 
 //все сессии в тестах выданы этому девайсу
 func (s *fakeSessionStore) FindKey(ctx context.Context,tokenHash []byte)([]byte,string,error){

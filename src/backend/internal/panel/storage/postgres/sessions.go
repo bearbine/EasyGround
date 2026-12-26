@@ -5,11 +5,13 @@ import(
 	"fmt"
 	"time"
 	"errors"
+	"net/netip"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 //хранит сессии через общий пул связи
@@ -168,4 +170,24 @@ func (s *SessionStore) FindKey(ctx context.Context,tokenHash []byte)([]byte,stri
 	if err != nil{return nil,"",fmt.Errorf("поиск ключа девайса: %w",err)}
 
 	return keyHash,username,nil
+}
+
+//пишет в аудит кражу токен
+func (s *SessionStore) AddTokenStolen(ctx context.Context,tokenHash []byte,username string,addr netip.Addr) error{
+	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		result,err := tx.Exec(ctx,`
+			UPDATE public.sessions s
+			SET stolen_at = now()
+			FROM public.session_tokens t
+			WHERE t.hash = $1
+				AND s.id = t.session_id
+				AND (s.stolen_at IS NULL OR s.stolen_at < now() - interval '1 hour')
+		`,tokenHash)
+		if err != nil || result.RowsAffected() == 0{return err}
+
+		return appendAudit(ctx,tx,audit.Record{Event:audit.TokenStolen,Username:username,Addr:addr})
+	})
+	if err != nil {return fmt.Errorf("запись кражи в аудит: %w",err)}
+
+	return nil
 }
