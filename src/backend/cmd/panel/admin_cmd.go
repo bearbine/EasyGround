@@ -12,6 +12,7 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/terminal"
 )
 
 //печатаем ошибку для тела и возвращаем код выхода 1
@@ -36,7 +37,7 @@ func runCreateAdmin(args []string) int{
 	
 	var password string
 	for{
-		password,err = readNewPassword(readTerminalPassword,check)
+		password,err = readNewPassword(terminal.ReadTerminalPassword,check)
 		if err == nil{break}
 		fail(err)
 		badPassword := errors.Is(err,auth.ErrInvalidPassword) || errors.Is(err,errBreachedPassword) || errors.Is(err,errPasswordMismatch)

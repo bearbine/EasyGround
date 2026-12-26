@@ -1,4 +1,4 @@
-package main
+package terminal
 
 import (
 	"errors"
@@ -37,7 +37,7 @@ func restoreOnInterrupt(fd int, state *term.State)(stop func()){
 //====================================
 //читаем строку омияя эхо
 //пишет в стдерр
-func readTerminalPassword(prompt string)(string,error){
+func ReadTerminalPassword(prompt string)(string,error){
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd){return "", errNotTerminal}
 
