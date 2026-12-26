@@ -11,11 +11,22 @@ import(
 	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"
+	"github.com/bearbine/EasyGround/src/backend/internal/terminal"
 )
 
 const help = `
-hosts   список хостов
-exit    выйти
+hosts                   список хостов
+add <название>          добавить хост
+rename <id> <название>  переименовать хост
+delete <id>             удалить хост
+users                   список учеток
+user-add <имя> <роль>   создать учетку, роль admin или user
+disable <id>            отключить учетку
+enable <id>             включить учетку
+reset <id>              выдать темповый пароль
+password                сменить свой пароль
+audit                   последние записи аудита
+exit                    выйти
 `
 
 var errUsage = errors.New("не так, набери help")
@@ -24,12 +35,34 @@ var errUsage = errors.New("не так, набери help")
 
 //выполняет одну команду
 func command(ctx context.Context,panel *client.Client,words []string) error{
+
+	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1}
+	if len(words) <= need[words[0]]{return errUsage}
+
 	switch words[0]{
 	case "help":
 		fmt.Print(help)
 		return nil
 	case "hosts":
 		return showHosts(ctx,panel)
+	case "add":
+		return panel.Do(ctx,http.MethodPost,"/api/hosts",map[string]string{"name":strings.Join(words[1:]," ")},nil)
+	case "rename":
+		return panel.Do(ctx,http.MethodPatch,"/api/hosts/"+words[1],map[string]string{"name":strings.Join(words[2:]," ")},nil)
+	case "delete":
+		return panel.Do(ctx,http.MethodDelete,"/api/hosts/"+words[1],nil,nil)
+	case "users":
+		return showUsers(ctx,panel)
+	case "user-add":
+		return showPassword(ctx,panel,"/api/users",map[string]string{"username":words[1],"role":words[2]})
+	case "reset":
+		return showPassword(ctx,panel,"/api/users/"+words[1]+"/password",nil)
+	case "disable","enable":
+		return panel.Do(ctx,http.MethodPost,"/api/users/"+words[1]+"/"+words[0],nil,nil)
+	case "password":
+		return changePassword(ctx,panel)
+	case "audit":
+		return showAudit(ctx,panel)
 	}
 	return errUsage
 }
@@ -55,5 +88,65 @@ func showHosts(ctx context.Context,panel *client.Client) error{
 
 	rows := [][]string{{"ID","НАЗВАНИЕ","СОЗДАН"}}
 	for _,host := range hosts{rows = append(rows,[]string{host.ID,host.Name,date(host.CreatedAt)})}
+	return table(rows)
+}
+
+//юзеры
+func showUsers(ctx context.Context,panel *client.Client) error{
+	var users []struct{
+		ID string `json:"id"`
+		Username string `json:"username"`
+		Role string `json:"role"`
+		DisabledAt *time.Time `json:"disabled_at"`
+	}
+	if err := panel.Do(ctx,http.MethodGet,"/api/users",nil,&users); err != nil{return err}
+
+	rows := [][]string{{"ID","ИМЯ","РОЛЬ","СОСТОЯНИЕ"}}
+	for _,user := range users{
+		state := "работает"
+		if user.DisabledAt != nil{state = "отключен"}
+		rows = append(rows,[]string{user.ID,user.Username,user.Role,state})
+	}
+	return table(rows)
+}
+
+//новая учетка или сброс
+func showPassword(ctx context.Context,panel *client.Client,path string,body any) error{
+	var answer struct{Password string `json:"password"`}
+	if err := panel.Do(ctx,http.MethodPost,path,body,&answer); err != nil{return err}
+
+	fmt.Println("темп пароль:",answer.Password)
+	return nil
+}
+
+//смена своего пароля
+func changePassword(ctx context.Context,panel *client.Client) error{
+	current,errCurrent := terminal.ReadTerminalPassword("текущий пароль: ")
+	fresh,errFresh := terminal.ReadTerminalPassword("новый пароль: ")
+	repeat,errRepeat := terminal.ReadTerminalPassword("повтори новый: ")
+	if err := errors.Join(errCurrent,errFresh,errRepeat); err != nil{return err}
+	if fresh != repeat{return errors.New("пароли не совпадают")}
+
+	return panel.Do(ctx,http.MethodPost,"/api/password",map[string]string{"current_password":current,"new_password":fresh},nil)
+}
+
+//последние 20 записей аудита
+func showAudit(ctx context.Context,panel *client.Client) error{
+	var entries []struct{
+		CreatedAt time.Time `json:"created_at"`
+		Event string `json:"event"`
+		Success bool `json:"success"`
+		Username string `json:"username"`
+		Addr string `json:"addr"`
+		Target string `json:"target"`
+	}
+	if err := panel.Do(ctx,http.MethodGet,"/api/audit?limit=20",nil,&entries); err != nil{return err}
+
+	rows := [][]string{{"КОГДА","СОБЫТИЕ","ИТОГ","КТО","ОТКУДА","НАД КЕМ"}}
+	for _,entry := range entries{
+		result := "отказ"
+		if entry.Success{result = "ок"}
+		rows = append(rows,[]string{date(entry.CreatedAt),entry.Event,result,entry.Username,entry.Addr,entry.Target})
+	}
 	return table(rows)
 }
