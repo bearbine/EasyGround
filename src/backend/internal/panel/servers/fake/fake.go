@@ -37,8 +37,9 @@ type Runner struct{
 func New() *Runner{return &Runner{servers:make(map[string]*server)}}
 
 //создаю
-func (r *Runner) Create(ctx context.Context,id string) error{
+func (r *Runner) Create(ctx context.Context,id string, spec servers.Spec) error{
 	return r.command(func() error{
+		if err := spec.Validate(); err != nil{return err}
 		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped}}
 		return nil
 	})

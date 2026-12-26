@@ -18,6 +18,7 @@ var _ servers.Runner = (*Runner)(nil)
 func TestRunner(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		r,ctx := New(),t.Context()
+		spec := servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2}
 		state := func(step string,want servers.State){
 			t.Helper()
 			if got,err := r.State(ctx,"1"); err != nil || got != want{t.Fatalf("%s: %q %v, хотя %q",step,got,err,want)}
@@ -29,13 +30,14 @@ func TestRunner(t *testing.T){
 		if err := r.Start(ctx,"1");
 		!errors.Is(err,servers.ErrNotFound){t.Fatalf("запуск несозданного: %v, хотя ErrNotFound",err)}
 
-		ok("создание",r.Create(ctx,"1"))
+		if err := r.Create(ctx,"1",servers.Spec{Jar:"../evil.jar"}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("кривые настройки: %v, хотя ErrInvalidSpec",err)}
+		ok("создание",r.Create(ctx,"1",spec))
 		state("создан",servers.Stopped)
 		ok("запуск",r.Start(ctx,"1"))
 		state("сразу после запуска",servers.Starting)
 		time.Sleep(StartTime)
 		state("запустился",servers.Running)
-		ok("повтор создания",r.Create(ctx,"1"))
+		ok("повтор создания",r.Create(ctx,"1",spec))
 		ok("повтор запуска",r.Start(ctx,"1"))
 		state("повторы ничего не сломали",servers.Running)
 		ok("остановка",r.Stop(ctx,"1"))
