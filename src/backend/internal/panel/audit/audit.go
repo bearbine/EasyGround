@@ -25,6 +25,7 @@ const(
 	Login Event = "login" //вход или попытка входа
 	TokenReuse Event = "token_reuse" //повтор старого токена
 	TokenStolen Event = "token_stolen" //токен пришел не с овнер девайса
+	ServerCreate Event = "server_create" //создал игровой сервер
 )
 
 //==============================================

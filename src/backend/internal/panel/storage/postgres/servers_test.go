@@ -1,0 +1,53 @@
+package postgres
+
+import(
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
+)
+
+//================================================
+
+//чекаю кто какие серверы видит и что порты не повторяются
+func TestServerStore(t *testing.T){
+	ctx,adminPool,appPool := testDB(t)
+	store := NewServerStore(appPool)
+	owner := newSessionUser(t,ctx,adminPool,appPool,"server-owner")
+	stranger := newSessionUser(t,ctx,adminPool,appPool,"server-stranger")
+	admin := users.User{ID:stranger.ID,Role:users.RoleAdmin}
+	host,err := NewHostStore(appPool).Create(ctx,hostActor,"server-host")
+	if err != nil{t.Fatalf("создание пк: %v",err)}
+	t.Cleanup(func(){
+		for _,query := range []string{"DELETE FROM public.servers WHERE host_id = $1::uuid","DELETE FROM public.hosts WHERE id = $1::uuid"}{
+			if _,err := adminPool.Exec(context.Background(),query,host.ID); err != nil{t.Errorf("очистка: %v",err)}
+		}
+	})
+	spec := servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2}
+	var wg sync.WaitGroup
+	for range 5{
+		wg.Go(func(){
+			if _,err := store.Create(ctx,hostActor,"  мой сервер ",owner.ID,host.ID,spec); err != nil{t.Errorf("создание: %v",err)}
+		})
+	}
+	wg.Wait()
+
+	list,err := store.List(ctx,owner)
+	if err != nil || len(list) != 5{t.Fatalf("у хозяина %d, хотя 5, %v",len(list),err)}
+	ports := map[int]bool{}
+	for _,server := range list{ports[server.Port] = true}
+	if len(ports) != 5 || !ports[25565] || !ports[25569]{t.Fatalf("порты: %v, хотя 25565-25569",ports)}
+
+	got,err := store.Get(ctx,owner,list[0].ID)
+	if err != nil || got != list[0]{t.Fatalf("свой сервер: %+v %v",got,err)}
+	if got.Name != "мой сервер" || got.Owner != owner.Username || got.Host != "server-host" || got.Spec != spec{t.Fatalf("записалось не то: %+v",got)}
+	if list,err := store.List(ctx,stranger); err != nil || len(list) != 0{t.Fatalf("чужой видит %d, %v",len(list),err)}
+	if _,err := store.Get(ctx,stranger,got.ID); !errors.Is(err,servers.ErrNotFound){t.Fatalf("чужой по ID: %v, хотя ErrNotFound",err)}
+	if _,err := store.Get(ctx,admin,got.ID); err != nil{t.Fatalf("админ: %v",err)}
+	if _,err := store.Create(ctx,hostActor,"сервер",host.ID,host.ID,spec); !errors.Is(err,servers.ErrNoOwner){t.Fatalf("нет юзера: %v, хотя ErrNoOwner",err)}
+	if _,err := store.Create(ctx,hostActor,"сервер",owner.ID,owner.ID,spec); !errors.Is(err,servers.ErrNoHost){t.Fatalf("нет пк: %v, хотя ErrNoHost",err)}
+	if _,err := store.Create(ctx,hostActor,"сервер",owner.ID,host.ID,servers.Spec{}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("пустые настройки: %v, хотя ErrInvalidSpec",err)}
+}

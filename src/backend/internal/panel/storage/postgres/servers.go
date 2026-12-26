@@ -1,0 +1,92 @@
+package postgres
+
+import(
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+)
+
+//сервер в базе
+type ServerStore struct{pool *pgxpool.Pool}
+
+//юзаю открытый пул
+func NewServerStore(pool *pgxpool.Pool) *ServerStore{return &ServerStore{pool:pool}}
+
+//важно
+//админ видит все
+//юзер только его
+func (s *ServerStore) List(ctx context.Context,viewer users.User)([]servers.Server,error){return s.find(ctx,viewer,"")}
+
+//======================================================
+
+//создает сервер
+func( s *ServerStore) Create(ctx context.Context,actor audit.Actor,name,ownerID,hostID string,spec servers.Spec)(string,error){
+	name,err := hosts.NormalizeName(name)
+	if err != nil{return "",servers.ErrInvalidName}
+	if ownerID,err = hosts.NormalizeID(ownerID); err != nil{return "",servers.ErrNoOwner}
+	if hostID,err = hosts.NormalizeID(hostID); err != nil{return "",servers.ErrNoHost}
+	if err := spec.Validate(); err != nil{return "",err}
+
+	var id string
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		tag,err := tx.Exec(ctx,"SELECT 1 FROM public.hosts WHERE id = $1::uuid FOR UPDATE",hostID)
+		if err != nil{return err}
+		if tag.RowsAffected() == 0{return servers.ErrNoHost}
+
+		err = tx.QueryRow(ctx,`
+			INSERT INTO public.servers (name, owner_id, host_id, port, jar, java, memory, cores)
+			SELECT $1, $2::uuid, $3::uuid, min(port), $4, $5, $6, $7
+			FROM generate_series(25565, 25664) AS port
+			WHERE port NOT IN (SELECT port FROM public.servers WHERE host_id = $3::uuid)
+			RETURNING id::text
+		`,name,ownerID,hostID,spec.Jar,spec.Java,spec.Memory,spec.Cores).Scan(&id)
+		if err != nil{return err}
+		return addAudit(ctx,tx,actor,audit.ServerCreate,name)
+	})
+	if pgErr,ok := errors.AsType[*pgconn.PgError](err); ok{
+		if pgErr.ConstraintName == "servers_owner_id_fkey"{return "",servers.ErrNoOwner}
+		if pgErr.Code == "23502" && pgErr.ColumnName == "port"{return "",servers.ErrNoPort}//свободных не нашлось
+	}
+	if err != nil{return "",fmt.Errorf("создание сервера: %w",err)}
+
+	return id,nil
+}
+
+//получение сервера по ид
+//недоступен = нету
+func (s *ServerStore) Get(ctx context.Context,viewer users.User,id string)(servers.Server,error){
+	id,err := hosts.NormalizeID(id)
+	if err != nil{return servers.Server{},servers.ErrNotFound}
+	found,err := s.find(ctx,viewer,id)
+	if err != nil{return servers.Server{},err}
+	if len(found) == 0{return servers.Server{},servers.ErrNotFound}
+
+	return found[0],nil
+}
+
+//все права на просмотр тут
+func (s *ServerStore) find(ctx context.Context,viewer users.User,id string)([]servers.Server,error){
+	rows,err := s.pool.Query(ctx,`
+		SELECT s.id::text, s.name, s.owner_id::text, u.username AS owner, s.host_id::text, h.name AS host,
+			s.port, s.jar, s.java, s.memory, s.cores, s.created_at
+		FROM public.servers s
+		JOIN public.users u ON u.id = s.owner_id
+		JOIN public.hosts h ON h.id = s.host_id
+		WHERE (s.owner_id = $1::uuid OR $2) AND ($3 = '' OR s.id::text = $3)
+		ORDER BY s.created_at, s.id
+	`,viewer.ID,viewer.Role == users.RoleAdmin,id)
+
+	if err != nil {return nil,fmt.Errorf("запрос серверов: %w",err)}
+	found,err := pgx.CollectRows(rows,pgx.RowToStructByName[servers.Server])
+	if err != nil {return nil,fmt.Errorf("чтение серверов: %w",err)}
+
+	return found,nil
+}
