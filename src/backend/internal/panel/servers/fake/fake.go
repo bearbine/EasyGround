@@ -1,0 +1,101 @@
+package fake
+
+import(
+	"context"
+	"sync"
+	"time"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+)
+
+//скок фейк грузится и выключается
+const(
+	StartTime = 5*time.Second
+	StopTime = 2*time.Second
+)
+
+//фейк серв
+type server struct{
+	state servers.State //какой щас
+	next servers.State //каким будет
+	at time.Time //когда будет
+}
+
+//ниче не делает, вид ток
+//типичная блонд
+type Runner struct{
+	mu sync.Mutex
+	servers map[string]*server
+	offline bool //связи нет
+	fail error // этой ошибкой 
+	lose bool // некст команду сделает
+}
+
+//===========================================================================
+
+//новые фейк без сервер
+func New() *Runner{return &Runner{servers:make(map[string]*server)}}
+
+//создаю
+func (r *Runner) Create(ctx context.Context,id string) error{
+	return r.command(func() error{
+		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped}}
+		return nil
+	})
+}
+
+//врубаю
+func (r *Runner) Start(ctx context.Context,id string) error{
+	return r.command(func() error{
+		s,err := r.find(id)
+		if err != nil{return err}
+		if s.state != servers.Starting && s.state != servers.Running{s.move(servers.Starting,servers.Running,StartTime)}
+
+		return nil
+	})
+}
+
+//вырубаю
+func (r *Runner) Stop(ctx context.Context,id string) error{
+	return r.command(func() error{
+		s,err := r.find(id)
+		if err != nil{return err}
+		if s.state == servers.Starting || s.state == servers.Running{s.move(servers.Stopping,servers.Stopped,StopTime)}
+		
+		return nil
+	})
+}
+
+//снос
+func (r *Runner) Delete(ctx context.Context,id string) error{
+	return r.command(func() error{
+		delete(r.servers,id)
+		
+		return nil
+	})
+}
+
+//состояние
+func (r *Runner) State(ctx context.Context,id string)(servers.State,error){
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.offline{return "",servers.ErrOffline}
+
+	s,err := r.find(id)
+	if err != nil{return "",err}
+
+	return s.state,nil
+}
+
+//поиск
+func (r *Runner) find(id string)(*server,error){
+	s := r.servers[id]
+	if s == nil{return nil,servers.ErrNotFound}
+	if s.next != "" && !time.Now().Before(s.at){s.state,s.next = s.next,""}
+
+	return s,nil
+}
+
+//перевод состояния
+func (s *server) move(now,next servers.State,after time.Duration){s.state,s.next,s.at = now,next,time.Now().Add(after)}
+
