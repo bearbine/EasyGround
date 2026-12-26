@@ -9,5 +9,7 @@ var ErrNotFound = errors.New("хост не найден")
 var ErrInvalidID = errors.New("некорректный ид хоста")
 //параметры страницы выходят за допустимые границы
 var ErrInvalidPagination = errors.New("некорректные параметры страницы")
+//на этом пк еще стоят сервера
+var ErrHasServers = errors.New("сначала удали серверы")
 
 //=====================================

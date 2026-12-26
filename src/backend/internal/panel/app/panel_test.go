@@ -62,6 +62,8 @@ func createPanelUser(t *testing.T,adminPool *pgxpool.Pool){
 			for _,query := range []string{
 				"DELETE FROM public.audit_log WHERE username = $1",
 				"DELETE FROM public.sessions WHERE user_id = (SELECT id FROM public.users WHERE username = $1)",
+				"DELETE FROM public.servers WHERE owner_id = (SELECT id FROM public.users WHERE username = $1)",
+				"DELETE FROM public.hosts WHERE name = 'pc ' || $1",
 				"DELETE FROM public.users WHERE username = $1",
 			}{
 				if _,err := adminPool.Exec(ctx,query,name); err != nil{t.Errorf("очистка: %v",err)}
@@ -194,6 +196,15 @@ func TestPanel(t *testing.T){
 	newcomer,path := tokens.Access,"/api/users/"+tokens.User.ID
 	send("админ снова","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
 	admin := tokens.Access
+	var made struct{ID string `json:"id"`}
+	send("создание пк","POST","/api/hosts",admin,`{"name":"pc panel-newcomer"}`,201)
+	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор пк: %v",err)}
+	hostID := made.ID
+	send("создание сервера","POST","/api/servers",admin,`{"name":"survival","owner_id":"`+strings.TrimPrefix(path,"/api/users/")+`","host_id":"`+hostID+`","jar":"paper.jar","java":21,"memory":4,"cores":2}`,201)
+	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
+	send("сервер по ID","GET","/api/servers/"+made.ID,admin,"",200)
+	if want := `"name":"survival","owner":"panel-newcomer","host":"pc panel-newcomer","port":25565,`; !strings.Contains(last,want){t.Fatalf("сервер: %s, хотя есть %s",last,want)}
+	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)
 	send("отключение","POST",path+"/disable",tokens.Access,"",204)
 	send("отключенный с токеном","GET","/api/hosts",newcomer,"",401)
 	send("вход отключенного","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,401)
@@ -215,7 +226,7 @@ func TestPanel(t *testing.T){
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
-	if want := "user_create panel-newcomer, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
 }
 
 //аудит не пустой, а ключ нет

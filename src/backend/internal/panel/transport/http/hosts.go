@@ -204,6 +204,7 @@ func deleteHost(store HostDeleter,logger *slog.Logger) http.HandlerFunc{
 		err := store.Delete(ctx,currentActor(r),r.PathValue("id"))
 		if errors.Is(err,hosts.ErrInvalidID){http.Error(w,"некорректный ID хоста",http.StatusBadRequest);return}
 		if errors.Is(err,hosts.ErrNotFound){http.Error(w,"хост не найден",http.StatusNotFound); return}
+		if errors.Is(err,hosts.ErrHasServers){http.Error(w,err.Error(),http.StatusConflict);return}
 		if err != nil{
 			logger.Error("удаление хоста","error",err,"request_id",RequestID(r.Context()))
 			http.Error(w,"не удалось удалить хост", http.StatusInternalServerError)

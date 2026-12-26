@@ -17,6 +17,7 @@ type Deps struct{
 	Breaches BreachChecker//проверка утечек
 	Audit AuditReader//чтение аудита
 	URL string//адрес панели, как его видит клиент	
+	Servers ServerStore//игровые сервера
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
@@ -31,6 +32,10 @@ func NewHandler(deps Deps) http.Handler{
 	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))//выход, тела у запроса нет
 	mux.Handle("POST /api/password",requireLogin(deps.Sessions,deps.Logger,requireJSON(changePassword(deps.LoginChecker,deps.Users,deps.Breaches,limiter,deps.Logger))))//смена своего пароля	
 
+	//это можно и обычному юзеру, видит он ток свое
+	entered := func(next http.HandlerFunc) http.Handler{return requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(next))}//вошел и пароль не темповый
+	mux.Handle("GET /api/servers",entered(listServers(deps.Servers,deps.Logger)))//список серверов
+	mux.Handle("GET /api/servers/{id}",entered(getServer(deps.Servers,deps.Logger)))//один сервер
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 
@@ -45,6 +50,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("POST /api/users/{id}/enable",setUserDisabled(deps.Users,deps.Logger,false))//включение обратно
 	closed.HandleFunc("POST /api/users/{id}/password",resetPassword(deps.Users,deps.Logger))//темповый пароль вместо забытого
 	closed.HandleFunc("GET /api/audit",listAudit(deps.Audit,deps.Logger))//просмотр аудита	
+	closed.HandleFunc("POST /api/servers",requireJSON(createServer(deps.Servers,deps.Logger)))//создание сервера
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(requireAdmin(closed))))//вход, свой пароль, роль админа
 
 	root := http.NewServeMux()

@@ -56,7 +56,8 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		Users:userStore,
 		Breaches:auth.NewBreachChecker(),
 		Audit:auditStore,
-		URL:"http://"+addr,	
+		URL:"http://"+addr,
+		Servers:postgres.NewServerStore(pool),
 				
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)

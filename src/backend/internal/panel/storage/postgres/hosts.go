@@ -9,6 +9,7 @@ import(
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 //читаем данные хостов через общий пул связи
 type HostStore struct{
@@ -120,6 +121,7 @@ func (s *HostStore) Delete(ctx context.Context,actor audit.Actor,id string)error
 		return addAudit(ctx,tx,actor,audit.HostDelete,name)
 	})
 	if errors.Is(err,pgx.ErrNoRows){return hosts.ErrNotFound}
+	if pgErr,ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "servers_host_id_fkey"{return hosts.ErrHasServers}
 	if err != nil {return fmt.Errorf("удаление хоста: %w",err)}
 	
 	return nil
