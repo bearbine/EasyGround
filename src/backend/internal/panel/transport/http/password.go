@@ -42,7 +42,7 @@ func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,
 
 		ctx,cancel := context.WithTimeout(r.Context(),12*time.Second)
 		defer cancel()
-		_,err = checker.Check(ctx,currentUser(r.Context()).Username,request.CurrentPassword)
+		_,_,err = checker.Check(ctx,currentUser(r.Context()).Username,request.CurrentPassword)
 		if errors.Is(err,auth.ErrLoginBusy){
 			limiter.Success(addr.String())
 			http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)

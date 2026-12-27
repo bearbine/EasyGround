@@ -23,14 +23,18 @@ func NewSessionStore(pool *pgxpool.Pool) *SessionStore{return &SessionStore{pool
 
 //создает сессию и два токена
 //по правилу все три либо ни одного в транзакции
-func (s *SessionStore) Create(ctx context.Context,userID string, keyHash,accessHash,refreshHash []byte) error{
+func (s *SessionStore) Create(ctx context.Context, userID,passwordHash string, keyHash,accessHash,refreshHash []byte) error{
 	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
 		var sessionID string
 		err := tx.QueryRow(ctx,`
 			INSERT INTO public.sessions (user_id, expires_at, key_hash)
-			VALUES ($1::uuid, now() + $2::interval, $3)
+			SELECT id, now() + $2::interval, $3
+			FROM public.users
+			WHERE id = $1::uuid AND password_hash = $4
+			FOR SHARE
 			RETURNING id::text
-		`,userID,auth.SessionTTL,keyHash).Scan(&sessionID)
+		`,userID,auth.SessionTTL,keyHash,passwordHash).Scan(&sessionID)
+		if errors.Is(err,pgx.ErrNoRows){return auth.ErrInvalidLogin}
 		if err != nil{return err}
 
 		return addTokens(ctx,tx,sessionID,accessHash,refreshHash)

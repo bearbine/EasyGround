@@ -17,7 +17,7 @@ import(
 
 //проверяем имя и пароль
 //auth.LoginChecker () в тестах это фейк
-type LoginChecker interface{Check(ctx context.Context,username string,password string)(users.User,error)}
+type LoginChecker interface{Check(ctx context.Context,username string,password string)(users.User,string,error)}
 
 //пишет трай входа в аудит
 //postgres.AuditStore
@@ -80,7 +80,7 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 			ctx,cancel := context.WithTimeout(r.Context(),10*time.Second)
 			defer cancel()
 
-			user,err := checker.Check(ctx,request.Username,request.Password)
+			user,passwordHash,err := checker.Check(ctx,request.Username,request.Password)
 			if errors.Is(err,auth.ErrLoginBusy){
 				limiter.Success(addr.String())
 				http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)
@@ -97,7 +97,9 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 
 			accessToken,accessHash := auth.NewToken()
 			refreshToken,refreshHash := auth.NewToken()
-			if err := sessions.Create(ctx,user.ID,currentProof(r.Context()).KeyHash,accessHash,refreshHash); err != nil{fail("создание сессии",err); return}
+			err = sessions.Create(ctx,user.ID,passwordHash,currentProof(r.Context()).KeyHash,accessHash,refreshHash)
+			if errors.Is(err,auth.ErrInvalidLogin){http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
+			if err != nil{fail("создание сессии",err);return}
 			//#nosec G117 
 			//НЕ СТИРАТЬ ИНАЧЕ УПАДЕТ CI
 			body,err := json.Marshal(loginResponse{

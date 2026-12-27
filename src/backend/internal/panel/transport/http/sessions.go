@@ -16,7 +16,7 @@ import(
 //хранит сессии
 //postgres.SessionStore
 type SessionStore interface{
-	Create(ctx context.Context,userID string,keyHash,accessHash,refreshHash []byte) error
+	Create(ctx context.Context, userID,passwordHash string,keyHash,accessHash,refreshHash []byte) error
 	Refresh(ctx context.Context, oldHash,accessHash,refreshHash []byte)(users.User,error)
 	Close(ctx context.Context,accessHash []byte) error
 	FindUser(ctx context.Context,accessHash []byte)(users.User,error)

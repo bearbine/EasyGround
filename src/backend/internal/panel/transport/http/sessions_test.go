@@ -36,7 +36,7 @@ type fakeSessionStore struct{
 //=====================================================
 
 //запомнит сессию или ретурним ошибку
-func(s *fakeSessionStore) Create(ctx context.Context,userID string, keyHash,accessHash,refreshHash []byte) error{
+func(s *fakeSessionStore) Create(ctx context.Context, userID,passwordHash string, keyHash,accessHash,refreshHash []byte) error{
 	if s.err != nil{return s.err}
 	s.created = append(s.created,sessionRecord{userID,accessHash,refreshHash})
 	

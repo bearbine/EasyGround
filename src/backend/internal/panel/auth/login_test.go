@@ -60,7 +60,7 @@ func TestLoginCheck(t *testing.T){
 			checker,err := NewLoginChecker(store)
 			if err != nil{t.Fatalf("создание проверки: %v",err)}
 			
-			user,err := checker.Check(t.Context(),tt.username,tt.password)
+			user,_,err := checker.Check(t.Context(),tt.username,tt.password)
 			if !errors.Is(err,tt.err){t.Fatalf("ошибка: получил %v, хотя %v",err,tt.err)}
 			if tt.err != nil && user != (users.User{}){t.Fatalf("при отказе вернулась учетка %+v",user)}
 			if tt.err == nil && user.Username != "admin"{t.Fatalf("имя: %q, хотя admin",user.Username)}
@@ -75,7 +75,7 @@ func TestLoginCheckUsesDummyHash(t *testing.T){
 		checker,err := NewLoginChecker(fakeCredentials{err:storeErr})
 		if err != nil{t.Fatalf("создание проверки: %v",err)}
 		checker.dummyHash = "broken"
-		_,err = checker.Check(t.Context(),"nobody","passpasspass")
+		_,_,err = checker.Check(t.Context(),"nobody","passpasspass")
 		if !errors.Is(err,ErrInvalidHash){t.Fatalf("%v: получил %v, хотя %v",storeErr,err,ErrInvalidHash)}
 	}
 }
@@ -85,7 +85,7 @@ func TestLoginCheckStoreFailure(t *testing.T){
 	storeErr := errors.New("база недоступна")
 	checker,err := NewLoginChecker(fakeCredentials{err:storeErr})
 	if err != nil{t.Fatalf("создание проверки %v",err)}
-	_,err = checker.Check(t.Context(),"admin","passpasspass")
+	_,_,err = checker.Check(t.Context(),"admin","passpasspass")
 	if !errors.Is(err,storeErr){t.Fatalf("ошибка: %v, хотя %v",err,storeErr)}
 }
 
@@ -99,7 +99,7 @@ func TestLoginCheckQueue(t *testing.T){
 
 		for range 2{checker.slots <- struct{}{}}
 		start := time.Now()
-		_,err = checker.Check(t.Context(),"admin","passpasspass")
+		_,_,err = checker.Check(t.Context(),"admin","passpasspass")
 		if !errors.Is(err,ErrLoginBusy){t.Fatalf("мест нет: получил %v, хотя %v",err,ErrLoginBusy)}
 		if waited := time.Since(start); waited != 5*time.Second{t.Fatalf("ждал %v, ожидал 5с",waited)}
 
@@ -108,7 +108,7 @@ func TestLoginCheckQueue(t *testing.T){
 			time.Sleep(time.Second)
 			<-checker.slots
 		}()
-		if _,err := checker.Check(t.Context(),"admin","passpasspass"); err != nil{t.Fatalf("место освободилось: %v",err)}
+		if _,_,err := checker.Check(t.Context(),"admin","passpasspass"); err != nil{t.Fatalf("место освободилось: %v",err)}
 		if len(checker.slots) != 1{t.Fatalf("занято мест: %d, хотя 1",len(checker.slots))}
 	})
 }

@@ -26,7 +26,7 @@ type fakeLoginChecker struct{
 	err error
 }
 //ретурнит заготовленный ответ без чека пароля
-func(c fakeLoginChecker) Check(ctx context.Context,username string, password string)(users.User,error){return c.user,c.err}
+func(c fakeLoginChecker) Check(ctx context.Context,username string, password string)(users.User,string,error){return c.user,"",c.err}
 //один рекорд для отправлив в аудит
 type loginRecord struct{
 	username string
