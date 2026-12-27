@@ -3,6 +3,9 @@ package servers
 import(
 	"context"
 	"errors"
+
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"
 )
 
 //че щас с сервом на сервере
@@ -19,6 +22,8 @@ const(
 var ErrNotFound = errors.New("сервер не найден")
 //пк тихо, команда дошла или нет, хз
 var ErrOffline = errors.New("нет связи с пк")
+//команду слать некому, серв стоит
+var ErrNotRunning = errors.New("сервер не работает")
 
 //============================================================================
 
@@ -30,4 +35,6 @@ type Runner interface{
 	Stop(ctx context.Context,id string) error //вырубает серв
 	Delete(ctx context.Context,id string) error //снос
 	State(ctx context.Context, id string) (State,error) //стейт серва(состояние)
+	Console(ctx context.Context,id string,after int64)(<-chan console.Line,error) //смотреть консоль
+	Send(ctx context.Context,id,command string) error //послать команду
 }

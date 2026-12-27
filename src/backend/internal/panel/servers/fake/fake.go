@@ -1,11 +1,12 @@
 package fake
 
-import(
+import (
 	"context"
 	"sync"
 	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"
 )
 
 //скок фейк грузится и выключается
@@ -19,6 +20,7 @@ type server struct{
 	state servers.State //какой щас
 	next servers.State //каким будет
 	at time.Time //когда будет
+	console *console.Console
 }
 
 //ниче не делает, вид ток
@@ -40,7 +42,7 @@ func New() *Runner{return &Runner{servers:make(map[string]*server)}}
 func (r *Runner) Create(ctx context.Context,id string, spec servers.Spec) error{
 	return r.command(func() error{
 		if err := spec.Validate(); err != nil{return err}
-		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped}}
+		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped,console:console.New()}}
 		return nil
 	})
 }
@@ -92,7 +94,10 @@ func (r *Runner) State(ctx context.Context,id string)(servers.State,error){
 func (r *Runner) find(id string)(*server,error){
 	s := r.servers[id]
 	if s == nil{return nil,servers.ErrNotFound}
-	if s.next != "" && !time.Now().Before(s.at){s.state,s.next = s.next,""}
+	if s.next != "" && !time.Now().Before(s.at){
+		s.state,s.next = s.next,""
+		s.console.Write("сервер теперь "+string(s.state))
+	}
 
 	return s,nil
 }
@@ -100,3 +105,26 @@ func (r *Runner) find(id string)(*server,error){
 //перевод состояния
 func (s *server) move(now,next servers.State,after time.Duration){s.state,s.next,s.at = now,next,time.Now().Add(after)}
 
+//смотреть консоль
+func (r *Runner) Console(ctx context.Context,id string,after int64)(<-chan console.Line,error){
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.offline{return nil,servers.ErrOffline}
+	s,err := r.find(id)
+	if err != nil{return nil,err}
+
+	return s.console.Watch(ctx,after),nil
+}
+
+//команда
+func (r *Runner) Send(ctx context.Context,id,command string) error{
+	return r.command(func() error{
+		s,err := r.find(id)
+		if err != nil{return err}
+		if s.state != servers.Running{return servers.ErrNotRunning}
+		s.console.Write("> "+command)
+		s.console.Write("выполнил: "+command)
+		return nil
+	})
+}

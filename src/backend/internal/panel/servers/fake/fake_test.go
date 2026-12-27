@@ -40,10 +40,17 @@ func TestRunner(t *testing.T){
 		ok("повтор создания",r.Create(ctx,"1",spec))
 		ok("повтор запуска",r.Start(ctx,"1"))
 		state("повторы ничего не сломали",servers.Running)
+		lines,err := r.Console(ctx,"1",0)
+		ok("консоль",err)
+		if line := <-lines; line.Text != "сервер теперь running"{t.Fatalf("консоль: %q",line.Text)}
+		ok("команда",r.Send(ctx,"1","op vova"))
+		if line := <-lines; line.Text != "> op vova"{t.Fatalf("после команды: %q",line.Text)}
+		<-lines //ответ на команду
 		ok("остановка",r.Stop(ctx,"1"))
 		state("сразу после остановки",servers.Stopping)
 		time.Sleep(StopTime)
 		state("остановился",servers.Stopped)
+		if err := r.Send(ctx,"1","op vova"); !errors.Is(err,servers.ErrNotRunning){t.Fatalf("команда выключенному: %v, хотя ErrNotRunning",err)}
 
 		//команда не сработала
 		broken := errors.New("диск полный")
