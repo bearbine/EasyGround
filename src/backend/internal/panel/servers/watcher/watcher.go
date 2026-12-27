@@ -20,6 +20,7 @@ const(
 type store interface{
 	All(ctx context.Context)([]servers.Server,error)
 	Remove(ctx context.Context,id string) error
+	Restarted(ctx context.Context,id string) error
 }
 
 //че видел
@@ -175,18 +176,24 @@ func (w *Watcher) fix(ctx context.Context, runner servers.Runner,s servers.Serve
 	down := state == servers.Stopped || state == servers.Crashed
 	gaveUp := false
 	pressed := true
-	
+	if s.Wanted == servers.WantRestart && down{
+		if err := w.store.Restarted(ctx,s.ID); err != nil{return err}
+		s.Wanted = servers.WantRunning
+	}
 
 	//нажали start,а он лежит = врубаю
 	//нажали start,а он работает = ничего
 	//нажали stop,а он работает = вырубаю
 	//нажали stop,а он лежит = ничего
+	//нажали restart,а он работает = вырубаю
+	//нажали restart,а он лежит = дальше как start
 	//нажали удалить,а он работает = вырубаю
 	//нажали удалить,а он лежит = сношу
 	switch{
 		case s.Wanted == servers.WantRunning && down:
 			gaveUp = !w.mayRaise(s.ID)
-			if !gaveUp{err = runner.Start(ctx,s.ID)}
+			if !gaveUp{err = runner.Create(ctx,s.ID,s.Spec)}
+			if !gaveUp && err == nil{err = runner.Start(ctx,s.ID)}
 		case s.Wanted != servers.WantRunning && up:
 			err = runner.Stop(ctx,s.ID)
 		case s.Wanted == servers.WantDeleted && down:

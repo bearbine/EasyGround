@@ -20,6 +20,7 @@ type server struct{
 	state servers.State //какой щас
 	next servers.State //каким будет
 	at time.Time //когда будет
+	spec servers.Spec //спек
 	console *console.Console
 }
 
@@ -43,6 +44,7 @@ func (r *Runner) Create(ctx context.Context,id string, spec servers.Spec) error{
 	return r.command(func() error{
 		if err := spec.Validate(); err != nil{return err}
 		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped,console:console.New()}}
+		r.servers[id].spec = spec
 		return nil
 	})
 }
@@ -52,7 +54,9 @@ func (r *Runner) Start(ctx context.Context,id string) error{
 	return r.command(func() error{
 		s,err := r.find(id)
 		if err != nil{return err}
-		if s.state != servers.Starting && s.state != servers.Running{s.move(servers.Starting,servers.Running,StartTime)}
+		if s.state == servers.Starting || s.state == servers.Running{return nil}
+		s.console.Write("запускаю "+s.spec.Text())
+		s.move(servers.Starting,servers.Running,StartTime)
 
 		return nil
 	})

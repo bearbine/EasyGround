@@ -18,19 +18,23 @@ var _ servers.Runner = (*Runner)(nil)
 func TestRunner(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		r,ctx := New(),t.Context()
+
 		spec := servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2}
+
 		state := func(step string,want servers.State){
 			t.Helper()
 			if got,err := r.State(ctx,"1"); err != nil || got != want{t.Fatalf("%s: %q %v, хотя %q",step,got,err,want)}
 		}
+
 		ok := func(step string,err error){
 			t.Helper()
 			if err != nil{t.Fatalf("%s: %v",step,err)}
 		}
+
 		if err := r.Start(ctx,"1");
 		!errors.Is(err,servers.ErrNotFound){t.Fatalf("запуск несозданного: %v, хотя ErrNotFound",err)}
-
 		if err := r.Create(ctx,"1",servers.Spec{Jar:"../evil.jar"}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("кривые настройки: %v, хотя ErrInvalidSpec",err)}
+
 		ok("создание",r.Create(ctx,"1",spec))
 		state("создан",servers.Stopped)
 		ok("запуск",r.Start(ctx,"1"))
@@ -42,6 +46,7 @@ func TestRunner(t *testing.T){
 		state("повторы ничего не сломали",servers.Running)
 		lines,err := r.Console(ctx,"1",0)
 		ok("консоль",err)
+		if line := <-lines; line.Text != "запускаю paper.jar, java 21, 4 гб, ядер 2"{t.Fatalf("настройки: %q",line.Text)}
 		if line := <-lines; line.Text != "сервер теперь running"{t.Fatalf("консоль: %q",line.Text)}
 		ok("команда",r.Send(ctx,"1","op vova"))
 		if line := <-lines; line.Text != "> op vova"{t.Fatalf("после команды: %q",line.Text)}

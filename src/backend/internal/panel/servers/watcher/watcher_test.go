@@ -8,6 +8,7 @@ import(
 	"testing"
 	"testing/synctest"
 	"time"
+	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
@@ -39,6 +40,11 @@ func (s *fakeStore) press(wanted servers.Wanted){
 	defer s.mu.Unlock()
 	s.list[0].Wanted = wanted
 }
+func (s *fakeStore) Restarted(ctx context.Context,id string) error{
+	s.press(servers.WantRunning)
+	return nil
+}
+
 //==========
 
 //завис раннер
@@ -75,6 +81,16 @@ func TestWatcherButtons(t *testing.T){
 		time.Sleep(time.Minute)
 		if seen,_ := w.Seen("1"); seen.State != servers.Running || time.Since(seen.At) < 50*time.Second{t.Fatalf("без связи: %+v",seen)}
 		runner.SetOffline(false)
+
+		lines,err := runner.Console(t.Context(),"1",0)
+		if err != nil{t.Fatalf("консоль: %v",err)}
+		store.list[0].Memory = 8
+		store.press(servers.WantRestart)
+		time.Sleep(time.Minute)
+		check("restart",servers.Running)
+		var last string
+		for len(lines) > 0{last += (<-lines).Text+"\n"}
+		if want := "сервер теперь stopped\nзапускаю paper.jar, java 21, 8 гб, ядер 2\nсервер теперь running\n"; !strings.HasSuffix(last,want){t.Fatalf("restart: %s, хотя в конце %s",last,want)}
 
 		store.press(servers.WantStopped)
 		time.Sleep(time.Minute)
