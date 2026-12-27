@@ -191,7 +191,7 @@ func TestSessionStoreRejects(t *testing.T){
 	}
 }
 
-//длинный токен меняем на новую пару
+//первый обменяли, появился другой
 func TestSessionStoreRefresh(t *testing.T){
 	ctx,adminPool,appPool := testDB(t)
 	user := newSessionUser(t,ctx,adminPool,appPool,"session-refresh")
@@ -200,6 +200,7 @@ func TestSessionStoreRefresh(t *testing.T){
 	_,accessHash := auth.NewToken()
 	_,refreshHash := auth.NewToken()
 	if err := store.Create(ctx,user.ID,testPasswordHash,testKeyHash,accessHash,refreshHash); err != nil{t.Fatalf("создание сессии: %v",err)}
+	first := refreshHash
 
 	for i := range 2{
 		_,newAccess := auth.NewToken()
@@ -232,6 +233,9 @@ func TestSessionStoreRefresh(t *testing.T){
 			if !errors.Is(err,auth.ErrInvalidToken){t.Fatalf("ошибка: %v, хотя ErrInvalidToken",err)}
 		})
 	}
+	_,thiefAccess := auth.NewToken()
+	_,thiefRefresh := auth.NewToken()
+	if _,err := store.Refresh(ctx,first,thiefAccess,thiefRefresh); !errors.Is(err,auth.ErrTokenReused){t.Fatalf("юзаный токен: %v, хотя ErrTokenReused",err)}
 }
 
 //тест с кражой, длинный обменяли а потом он пришел еще раз
