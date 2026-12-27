@@ -1,0 +1,191 @@
+package connection
+
+import(
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+	json "encoding/json/v2"	
+	"crypto/rand"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/remote"
+	agenttransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/agent"
+	"github.com/bearbine/EasyGround/src/backend/internal/protocol"
+)
+
+//сеть
+type wire struct{
+	calls chan net.Conn
+	mu sync.Mutex
+	open []net.Conn
+}
+
+func (w *wire) Close() error{return nil}
+func (w *wire) Addr() net.Addr{return &net.TCPAddr{}}
+func (w *wire) Accept()(net.Conn,error){
+	if call,ok := <-w.calls; ok{return call,nil}
+	return nil,net.ErrClosed
+}
+
+//агент набирает панель
+func (w *wire) dial(context.Context,string,string)(net.Conn,error){
+	agent,panel := net.Pipe()
+	w.mu.Lock()
+	w.open = append(w.open,agent)
+	w.mu.Unlock()
+	w.calls <- panel
+	return agent,nil
+}
+
+//рву все что открыто
+func (w *wire) cut(){
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _,conn := range w.open{_ = conn.Close()}
+	w.open = nil
+}
+
+//тормознутый раннер
+type slowRunner struct{
+	servers.Runner
+	done atomic.Int32
+}
+
+type anyHost struct{}
+func (anyHost) Get(_ context.Context,id string)(hosts.Host,error){return hosts.Host{ID:id},nil}
+
+
+const serverID = "22222222-2222-4222-8222-222222222222"
+//=============================================================
+
+//коннект к панели через агента
+func connect(t *testing.T,panel http.Handler,runner servers.Runner) *wire{
+	w := &wire{calls:make(chan net.Conn)}
+	server := &http.Server{Handler:panel}
+	go func(){_ = server.Serve(w)}()
+	transport := &http.Transport{DialContext:w.dial}
+	ctx,stop := context.WithCancel(context.Background())
+	link := New("panel","1",runner,transport,slog.New(slog.DiscardHandler))
+	var agent sync.WaitGroup
+	agent.Go(func(){link.Run(ctx)})
+
+	t.Cleanup(func(){
+		stop()
+		agent.Wait()
+		w.cut()
+		transport.CloseIdleConnections()
+		close(w.calls)
+		_ = server.Close()
+	})
+	synctest.Wait()
+	return w
+}
+
+//звонок в дверь
+func TestLink(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hub := remote.NewHub()
+		door := agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler))
+		var calls,streams atomic.Int32
+		network := connect(t,http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+			if r.Method == http.MethodGet{calls.Add(1)}
+			if strings.Contains(r.URL.Path,"/streams/"){streams.Add(1);defer streams.Add(-1)}
+			door.ServeHTTP(w,r)
+		}),fake.New())
+		runner := hub.Runner("1")
+
+		errCreate := runner.Create(t.Context(),serverID,servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2})
+		errStart := runner.Start(t.Context(),serverID)
+		time.Sleep(time.Hour)
+		state,errState := runner.State(t.Context(),serverID)
+		if err := errors.Join(errCreate,errStart,errState); err != nil || state != servers.Running{t.Fatalf("запуск: %q %v",state,err)}
+		if calls.Load() != 1{t.Errorf("за час звонков %d, хотя 1",calls.Load())}
+
+		view,leave := context.WithCancel(t.Context())
+		lines,err := runner.Console(view,serverID,0)
+		if err != nil{t.Fatalf("консоль: %v",err)}
+		if err := runner.Send(t.Context(),serverID,"list"); err != nil{t.Fatalf("команда: %v",err)}
+		for line := range lines{if line.Text == "> list"{break}}
+
+		leave()
+		time.Sleep(time.Second)
+		if streams.Load() != 0{t.Errorf("вьюер ушел, а потоков %d",streams.Load())}
+
+		network.cut()
+		synctest.Wait()
+		if err := runner.Stop(t.Context(),serverID); !errors.Is(err,servers.ErrOffline){t.Errorf("обрыв: %v, хотя ErrOffline",err)}
+		time.Sleep(2*firstPause)
+		if err := runner.Stop(t.Context(),serverID); err != nil{t.Errorf("после перезвона: %v",err)}
+	})
+}
+
+//остановка тормознутого
+func (r *slowRunner) Stop(ctx context.Context,_ string) error{
+	select{
+	case <-time.After(20*time.Second):
+		r.done.Add(1)
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+//100 дел взял, 101 нет
+//связь упала, дела доделал
+func TestLinkWork(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hub,slow := remote.NewHub(),&slowRunner{}
+		network := connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),slow)
+		stop := func() error{return hub.Runner("1").Stop(t.Context(),serverID)}
+
+		var askers sync.WaitGroup
+		for range maxWork{askers.Go(func(){_ = stop()})}
+		synctest.Wait()
+		if err := stop(); err == nil || !strings.Contains(err.Error(),errBusy.Error()){t.Errorf("лишняя команда: %v, хотя агент занят",err)}
+
+		network.cut()
+		askers.Wait()
+		time.Sleep(commandTime)
+		if slow.done.Load() != maxWork{t.Errorf("доделал %d, хотя %d",slow.done.Load(),maxWork)}
+		if err := stop(); !errors.Is(err,servers.ErrOffline){t.Errorf("места не освободились: %v",err)}
+	})
+}
+
+//0 шлет команду два раза. делаю раз
+//31 перезвонил, панель молчит
+//63 перезвонил, команда старая. не делаю
+func TestLinkSilence(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		panelNow := func() time.Time{return time.Now().AddDate(-1,0,0)}
+		stop := protocol.Command{ID:rand.Text(),Until:panelNow().Add(10*time.Second),Do:protocol.Stop,Server:serverID}
+		var calls atomic.Int32
+		slow := &slowRunner{}
+		connect(t,http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+			if r.Method != http.MethodGet{return}
+			if calls.Add(1) == 2{<-r.Context().Done();return}
+			for _,message := range []any{protocol.Handshake{Version:protocol.Version,Now:panelNow()},stop,stop}{
+				text,_ := json.Marshal(message)
+				_,_ = w.Write(append(text,'\n'))
+			}
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+		}),slow)
+
+		time.Sleep(silence-time.Second)
+		if calls.Load() != 1{t.Errorf("рано перезвонил: %d",calls.Load())}
+		time.Sleep(silence+5*firstPause)
+		if calls.Load() != 3{t.Errorf("звонков %d, хотя 3",calls.Load())}
+		time.Sleep(commandTime)
+		if slow.done.Load() != 1{t.Errorf("сделал %d раз, хотя 1",slow.done.Load())}
+	})
+}
