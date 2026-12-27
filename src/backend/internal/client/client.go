@@ -14,6 +14,7 @@ import(
 	"net/netip"
 	"strings"
 	"time"
+	"sync"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
@@ -34,6 +35,7 @@ type Client struct{
 	access string
 	refresh string
 	renewAt time.Time
+	mu sync.Mutex 
 }
 
 //================================================
@@ -57,16 +59,8 @@ func (c *Client) send(ctx context.Context,method,path,token string,body,answer a
 		var err error
 		if content,err = json.Marshal(body); err != nil{return fmt.Errorf("подготовка запроса: %w",err)}
 	}
-	r,err := http.NewRequestWithContext(ctx,method,c.url+path,bytes.NewReader(content))
-	if err != nil{return fmt.Errorf("подготовка запроса: %w",err)}
-
-	route,_,_ := strings.Cut(path,"?")//пары в слюну не входят
-	proof,err := auth.SignProof(c.key,auth.SignedRequest{Method:method,URL:c.url+route,Token:token},time.Now())
-	if err != nil{return fmt.Errorf("подпись запроса: %w",err)}
-	r.Header.Set("DPoP",proof)
-	r.Header.Set("Content-Type","application/json")
-	if token != ""{r.Header.Set("Authorization","DPoP "+token)}
-	
+	r,err := c.request(ctx,method,path,token,content)
+	if err != nil{return err}
 	response,err := c.http.Do(r)
 	if err != nil{return fmt.Errorf("панель не отвечает: %w",err)}
 	defer func(){_ = response.Body.Close()}()
@@ -78,4 +72,19 @@ func (c *Client) send(ctx context.Context,method,path,token string,body,answer a
 	if err := json.Unmarshal(text,answer); err != nil{return fmt.Errorf("разбор ответа: %w",err)}
 
 	return nil
+}
+
+//собираю запрос и подписываю слюной
+func (c *Client) request(ctx context.Context, method,path,token string, content []byte)(*http.Request,error){
+	r,err := http.NewRequestWithContext(ctx,method,c.url+path,bytes.NewReader(content))
+	if err != nil{return nil,fmt.Errorf("подготовка запроса: %w",err)}
+
+	route,_,_ := strings.Cut(path,"?")
+	proof,err := auth.SignProof(c.key,auth.SignedRequest{Method:method,URL:c.url+route,Token:token},time.Now())
+	if err != nil{return nil,fmt.Errorf("подпись запроса: %w",err)}
+	r.Header.Set("DPoP",proof)
+	r.Header.Set("Content-Type","application/json")
+	if token != ""{r.Header.Set("Authorization","DPoP "+token)}
+
+	return r,nil
 }

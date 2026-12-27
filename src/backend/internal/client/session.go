@@ -34,8 +34,9 @@ func (c *Client) Logout(ctx context.Context) error{
 
 //запрос от вошедшего
 func (c *Client) Do(ctx context.Context,method,path string,body,answer any) error{
-	if time.Now().After(c.renewAt){if err := c.renew(ctx); err != nil{return err}}
-	return c.send(ctx,method,path,c.access,body,answer)
+	token,err := c.token(ctx)
+	if err != nil{return err}
+	return c.send(ctx,method,path,token,body,answer)
 }
 
 //меняет длинный на новую пару
@@ -52,4 +53,14 @@ func (c *Client) renew(ctx context.Context) error{
 func (c *Client) save(got tokens){
 	c.access,c.refresh = got.Access,got.Refresh
 	c.renewAt = time.Now().Add(time.Duration(got.ExpiresIn)*time.Second-30*time.Second)
+}
+
+//короткий
+func (c *Client) token(ctx context.Context)(string,error){
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if time.Now().After(c.renewAt){if err := c.renew(ctx); err != nil{return "",err}}
+
+	return c.access,nil
 }

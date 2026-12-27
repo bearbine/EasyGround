@@ -28,6 +28,7 @@ const help = `
   server-add ...          создать
   start <id>              врубить
   stop <id>               вырубить
+  console <id>            открыть консоль
   server-delete <id>      удалить
 
 юзеры
@@ -50,7 +51,7 @@ var errUsage = errors.New("не так, набери help")
 //выполняет одну команду
 func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words []string) error{
 
-	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1,"start":1,"stop":1,"server-delete":1}
+	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1,"start":1,"stop":1,"server-delete":1,"console":1}
 	if len(words) <= need[words[0]]{return errUsage}
 
 	switch words[0]{
@@ -85,6 +86,8 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		return panel.Do(ctx,http.MethodPost,"/api/servers/"+words[1]+"/"+words[0],nil,nil)
 	case "server-delete":
 		return panel.Do(ctx,http.MethodDelete,"/api/servers/"+words[1],nil,nil)		
+	case "console":
+		return openConsole(ctx,panel,input,words[1])
 	}
 	return errUsage
 }
@@ -234,4 +237,36 @@ func serverStatus(wanted,state string,gaveUp bool,seenAt *time.Time) string{
 		return "падает, жми start"
 	}
 	return names[state]
+}
+
+//живая консоль
+func openConsole(ctx context.Context,panel *client.Client,input *bufio.Scanner,id string) error{
+	ctx,cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	//слушаю в фоне
+	closed := make(chan error,1)
+	go func(){
+		err := panel.Stream(ctx,"/api/servers/"+id+"/console",func(text string){fmt.Println(text)})
+		if err != nil{fmt.Println("консоль закрылась, нажми Enter")}
+		closed <- err
+	}()
+
+	fmt.Println("консоль, выйти: /exit")
+	for{
+		words,ok := ask(input,"")
+		command := strings.Join(words," ")
+		if !ok || command == "/exit"{break}
+		select{
+		case err := <-closed:
+			return err
+		default:
+		}
+		if command == ""{continue}
+		if err := panel.Do(ctx,http.MethodPost,"/api/servers/"+id+"/command",map[string]string{"command":command},nil); err != nil{fmt.Println("ошибка:",err)}
+	}
+	cancel()
+	<-closed//жду пока фон закончит
+
+	return nil
 }
