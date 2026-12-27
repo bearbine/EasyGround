@@ -14,6 +14,9 @@ import (
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/watcher"
 )
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
@@ -46,6 +49,10 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	tasks.Go(func(){cleanSessions(tasksCtx,sessionStore,logger)})
 	checkpoint := filepath.Join(filepath.Dir(cfg.AuditKeyFile),"audit.checkpoint")
 	tasks.Go(func(){guardAudit(tasksCtx,auditStore,checkpoint,logger)})
+	serverStore := postgres.NewServerStore(pool)
+	runner := fake.New()
+	serverWatcher := watcher.New(serverStore,func(string) servers.Runner{return runner},logger)
+	tasks.Go(func(){serverWatcher.Run(tasksCtx)})
 
 	handler := httptransport.NewHandler(httptransport.Deps{
 		Logger:logger,
@@ -57,7 +64,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		Breaches:auth.NewBreachChecker(),
 		Audit:auditStore,
 		URL:"http://"+addr,
-		Servers:postgres.NewServerStore(pool),
+		Servers:serverStore,
 				
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)
