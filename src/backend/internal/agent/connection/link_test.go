@@ -115,7 +115,11 @@ func TestLink(t *testing.T){
 		lines,err := runner.Console(view,serverID,0)
 		if err != nil{t.Fatalf("консоль: %v",err)}
 		if err := runner.Send(t.Context(),serverID,"list"); err != nil{t.Fatalf("команда: %v",err)}
-		for line := range lines{if line.Text == "> list"{break}}
+		var last int64
+		for line := range lines{last = line.N; if line.Text == "> list"{break}}
+		again,err := runner.Console(view,serverID,last)
+		if err != nil{t.Fatalf("консоль заново: %v",err)}
+		if line := <-again; line.N != last+1{t.Errorf("продолжил с %d, хотя с %d",line.N,last+1)}
 
 		leave()
 		time.Sleep(time.Second)
