@@ -229,7 +229,8 @@ func TestUserStoreChangePassword(t *testing.T){
 
 	store := NewUserStore(appPool)
 	newHash := "$argon2id$new"
-	if err := store.ChangePassword(ctx,testActor(user),newHash,phone); err != nil{t.Fatalf("смена пароля: %v",err)}
+	if err := store.ChangePassword(ctx,testActor(user),testPasswordHash,newHash,phone); err != nil{t.Fatalf("смена пароля: %v",err)}
+	if err := store.ChangePassword(ctx,testActor(user),testPasswordHash,"$argon2id$thief",pc); !errors.Is(err,auth.ErrInvalidLogin){t.Fatalf("смена по старому паролю: %v, хотя ErrInvalidLogin",err)}
 	
 	//пароль новый и постоянный
 	changed,hash,err := store.GetCredentials(ctx,"change-test-user")
@@ -349,7 +350,7 @@ func TestUserStoreAudit(t *testing.T){
 	if err := store.SetDisabled(ctx,actor,user.ID,true); err != nil{t.Fatalf("повтор: %v",err)}
 	if err := store.SetDisabled(ctx,actor,user.ID,false); err != nil{t.Fatalf("включение: %v",err)}
 	if err := store.ResetPassword(ctx,actor,user.ID,"$argon2id$reset"); err != nil{t.Fatalf("сброс: %v",err)}
-	if err := store.ChangePassword(ctx,actor,"$argon2id$own",nil); err != nil{t.Fatalf("смена своего: %v",err)}
+	if err := store.ChangePassword(ctx,actor,testPasswordHash,"$argon2id$own",nil); err != nil{t.Fatalf("смена своего: %v",err)}
 
 	broken := actor
 	broken.Addr = netip.Addr{}

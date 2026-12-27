@@ -42,7 +42,7 @@ func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,
 
 		ctx,cancel := context.WithTimeout(r.Context(),12*time.Second)
 		defer cancel()
-		_,_,err = checker.Check(ctx,currentUser(r.Context()).Username,request.CurrentPassword)
+		_,oldHash,err := checker.Check(ctx,currentUser(r.Context()).Username,request.CurrentPassword)
 		if errors.Is(err,auth.ErrLoginBusy){
 			limiter.Success(addr.String())
 			http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)
@@ -60,7 +60,10 @@ func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,
 		hash,err := auth.HashPassword(request.NewPassword)
 		if err != nil{fail("хеш нового пароля",err);return}
 		token,_ := headerToken(r)//requireLogin ПРОВЕРИЛ УЖЕ
-		if err := store.ChangePassword(ctx,currentActor(r),hash,auth.HashToken(token)); err != nil{fail("смена пароля",err);return}
+		err = store.ChangePassword(ctx,currentActor(r),oldHash,hash,auth.HashToken(token))
+		if errors.Is(err,auth.ErrInvalidLogin){http.Error(w,"текущий пароль неверный",http.StatusForbidden);return}
+		if err != nil{fail("смена пароля",err);return}
+
 		w.WriteHeader(http.StatusNoContent)
 		
 	}

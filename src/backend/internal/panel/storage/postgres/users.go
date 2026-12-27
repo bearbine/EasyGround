@@ -105,14 +105,15 @@ func (s*UserStore) List(ctx context.Context)([]users.User,error){
 
 //новый постоянный пароль
 //закроет все сессии кроме той на ком вызвали
-func (s *UserStore) ChangePassword(ctx context.Context,actor audit.Actor, passwordHash string, accessHash []byte) error{
+func (s *UserStore) ChangePassword(ctx context.Context,actor audit.Actor, oldHash,passwordHash string, accessHash []byte) error{
 	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
-		_,err := tx.Exec(ctx,`
+		result,err := tx.Exec(ctx,`
 			UPDATE public.users
 			SET password_hash = $2, temp_password_until = NULL
-			WHERE id = $1::uuid
-		`,actor.ID,passwordHash)
+			WHERE id = $1::uuid AND password_hash = $3
+		`,actor.ID,passwordHash,oldHash)
 		if err != nil{return err}
+		if result.RowsAffected() == 0{return auth.ErrInvalidLogin}
 
 		_,err = tx.Exec(ctx,`
 			UPDATE public.sessions

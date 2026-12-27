@@ -18,7 +18,7 @@ import(
 type UserStore interface{
 	List(ctx context.Context)([]users.User,error)
 	CreateTemporary(ctx context.Context,actor audit.Actor,username string,passwordHash string, role users.Role)(users.User,error)
-	ChangePassword(ctx context.Context, actor audit.Actor,passwordHash string, accessHash []byte) error
+	ChangePassword(ctx context.Context, actor audit.Actor, oldHash,passwordHash string, accessHash []byte) error
 	SetDisabled(ctx context.Context, actor audit.Actor, userID string, disabled bool) error
 	ResetPassword(ctx context.Context,actor audit.Actor, userID string, passwordHash string) error
 }

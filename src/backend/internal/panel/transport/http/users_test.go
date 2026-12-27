@@ -33,7 +33,7 @@ func(s *fakeUserStore) CreateTemporary(ctx context.Context,actor audit.Actor,use
 	return users.User{ID:"1",Username:username,Role:role},nil
 }
 
-func (s *fakeUserStore) ChangePassword(ctx context.Context,actor audit.Actor,passwordHash string, accessHash []byte) error{
+func (s *fakeUserStore) ChangePassword(ctx context.Context,actor audit.Actor, oldHash,passwordHash string,accessHash []byte) error{
 	if s.err != nil{return s.err}
 	s.userID,s.hash,s.accessHash = actor.ID,passwordHash,accessHash
 	return nil
