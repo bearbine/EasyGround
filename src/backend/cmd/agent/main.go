@@ -12,6 +12,7 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/connection"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/build"
 )
 
 //=====================================================
@@ -33,7 +34,7 @@ func run() int{
 	 ctx,stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
 	 defer stop()
 
-	 logger.Info("запуск","panel",*panel,"host",hostID)
+	 logger.Info("запуск","commit",build.Commit(),"panel",*panel,"host",hostID)
 	 
 	 connection.New(*panel,hostID,fake.New(),&http.Transport{},logger).Run(ctx)
 	 logger.Info("остановлен")

@@ -10,6 +10,7 @@ import (
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/app"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
+	"github.com/bearbine/EasyGround/src/backend/internal/build"
 )
 
 //========================
@@ -46,7 +47,7 @@ func run() int {
 	)
 	defer stop()
 
-	logger.Info("запуск","addr", *addr,"agent_addr", *agentAddr)
+	logger.Info("запуск","commit",build.Commit(),"addr", *addr,"agent_addr", *agentAddr)
 	if err := app.Run(ctx, *addr, *agentAddr,cfg,logger); err != nil {
 		logger.Error("завершение с ошибкой","error",err)
 		return 1
