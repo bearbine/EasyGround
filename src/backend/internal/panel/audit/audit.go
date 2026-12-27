@@ -29,6 +29,7 @@ const(
 	ServerStart Event = "server_start" //врубил
 	ServerStop Event = "server_stop"//вырубил
 	ServerDelete Event = "server_delete" //удалил
+	ServerCommand Event = "server_command" //послал команду в консоль
 )
 
 //==============================================

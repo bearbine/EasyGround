@@ -55,6 +55,10 @@ func TestServerStore(t *testing.T){
 	if err := press(stranger,servers.WantRunning); !errors.Is(err,servers.ErrNotFound){t.Fatalf("чужой жмет start: %v, хотя ErrNotFound",err)}
 	if err := press(owner,servers.WantRunning); err != nil{t.Fatalf("хозяин жмет start: %v",err)}
 	if got,err := store.Get(ctx,owner,got.ID); err != nil || got.Wanted != servers.WantRunning{t.Fatalf("после start: %q %v",got.Wanted,err)}
+	if _,err := store.AddCommand(ctx,hostActor,stranger,got.ID,"op vor"); !errors.Is(err,servers.ErrNotFound){t.Fatalf("чужая команда: %v, хотя ErrNotFound",err)}
+	if _,err := store.AddCommand(ctx,hostActor,owner,got.ID,"op vova"); err != nil{t.Fatalf("команда хозяина: %v",err)}
+	var commands string
+	if err := adminPool.QueryRow(ctx,"SELECT string_agg(target, ', ') FROM public.audit_log WHERE event = 'server_command' AND username = $1",hostActor.Username).Scan(&commands); err != nil || commands != "мой сервер: op vova"{t.Fatalf("в аудите %q %v, хотя только op vova",commands,err)}
 	if err := store.Remove(ctx,got.ID); err != nil{t.Fatalf("удаление: %v",err)}
 	if _,err := store.Get(ctx,owner,got.ID); err != nil{t.Fatalf("рабочий пропал: %v",err)}
 	if err := press(admin,servers.WantDeleted); err != nil{t.Fatalf("админ удаляет: %v",err)}

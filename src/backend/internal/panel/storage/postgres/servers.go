@@ -130,3 +130,13 @@ func (s *ServerStore) Remove(ctx context.Context,id string) error{
 
 	return nil
 }
+
+//записываю в аудит кто какую команду послал
+func (s *ServerStore) AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error){
+	server,err := s.Get(ctx,viewer,id)
+	if err != nil{return servers.Server{},err}
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{return addAudit(ctx,tx,actor,audit.ServerCommand,server.Name+": "+command)})
+	if err != nil{return servers.Server{},fmt.Errorf("запись команды: %w",err)}
+
+	return server,nil
+}
