@@ -27,7 +27,9 @@ const help = `
   servers                 список
   server-add ...          создать
   start <id>              врубить
+  restart <id>            перезапустить
   stop <id>               вырубить
+  settings <id>           поменять настройки
   console <id>            открыть консоль
   server-delete <id>      удалить
 
@@ -51,7 +53,22 @@ var errUsage = errors.New("не так, набери help")
 //выполняет одну команду
 func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words []string) error{
 
-	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1,"start":1,"stop":1,"server-delete":1,"console":1}
+	need := map[string]int{
+		"add":1,
+		"rename":2,
+		"delete":1,
+		"user-add":2,
+		"disable":1,
+		"enable":1,
+		"reset":1,
+		"start":1,
+		"restart":1,
+		"stop":1,
+		"server-delete":1,
+		"console":1,
+		"settings":1,
+	}
+
 	if len(words) <= need[words[0]]{return errUsage}
 
 	switch words[0]{
@@ -82,12 +99,14 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		return showServers(ctx,panel)
 	case "server-add":
 		return addServer(ctx,panel,input)
-	case "start","stop":
+	case "start","stop","restart":
 		return panel.Do(ctx,http.MethodPost,"/api/servers/"+words[1]+"/"+words[0],nil,nil)
 	case "server-delete":
 		return panel.Do(ctx,http.MethodDelete,"/api/servers/"+words[1],nil,nil)		
 	case "console":
 		return openConsole(ctx,panel,input,words[1])
+	case "settings":
+		return changeSettings(ctx,panel,input,words[1])	
 	}
 	return errUsage
 }
@@ -233,6 +252,8 @@ func serverStatus(wanted,state string,gaveUp bool,seenAt *time.Time) string{
 		return "нет связи, последнее: "+names[state]
 	case wanted == "deleted":
 		return "удаляется"
+	case wanted == "restarting":
+		return "перезапускается"
 	case gaveUp:
 		return "падает, жми start"
 	}
@@ -269,4 +290,37 @@ func openConsole(ctx context.Context,panel *client.Client,input *bufio.Scanner,i
 	<-closed//жду пока фон закончит
 
 	return nil
+}
+
+//новые настройки 
+func changeSettings(ctx context.Context,panel *client.Client,input *bufio.Scanner,id string) error{
+	var now struct{
+		Name string `json:"name"`
+		Jar string `json:"jar"`
+		Java int `json:"java"`
+		Memory int `json:"memory"`
+		Cores int `json:"cores"`
+	}
+	if err := panel.Do(ctx,http.MethodGet,"/api/servers/"+id,nil,&now); err != nil{return err}
+
+	fmt.Println("Enter = оставить как есть")
+	var args []string
+	for _,field := range [][2]string{
+		{"название",now.Name},{"файл .jar",now.Jar},{"java (8, 17, 21, 25)",strconv.Itoa(now.Java)},
+		{"память, гб",strconv.Itoa(now.Memory)},{"ядра",strconv.Itoa(now.Cores)},
+	}{
+		words,ok := ask(input,field[0]+" ["+field[1]+"]: ")
+		if !ok{return errors.New("ввод закрыт")}
+		if len(words) == 0{words = []string{field[1]}}
+		args = append(args,strings.Join(words," "))
+	}
+
+	java,errJava := strconv.Atoi(args[2])
+	memory,errMemory := strconv.Atoi(args[3])
+	cores,errCores := strconv.Atoi(args[4])
+	if errJava != nil || errMemory != nil || errCores != nil{return errors.New("java, память и ядра пиши числом")}
+
+	err := panel.Do(ctx,http.MethodPut,"/api/servers/"+id+"/settings",map[string]any{"name":args[0],"jar":args[1],"java":java,"memory":memory,"cores":cores},nil)
+	if err == nil{fmt.Println("сохранил, подхватится после restart")}
+	return err
 }
