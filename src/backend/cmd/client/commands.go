@@ -26,6 +26,9 @@ const help = `
 серверы
   servers                 список
   server-add ...          создать
+  start <id>              врубить
+  stop <id>               вырубить
+  server-delete <id>      удалить
 
 юзеры
   users                   список
@@ -47,7 +50,7 @@ var errUsage = errors.New("не так, набери help")
 //выполняет одну команду
 func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words []string) error{
 
-	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1}
+	need := map[string]int{"add":1,"rename":2,"delete":1,"user-add":2,"disable":1,"enable":1,"reset":1,"start":1,"stop":1,"server-delete":1}
 	if len(words) <= need[words[0]]{return errUsage}
 
 	switch words[0]{
@@ -78,6 +81,10 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		return showServers(ctx,panel)
 	case "server-add":
 		return addServer(ctx,panel,input)
+	case "start","stop":
+		return panel.Do(ctx,http.MethodPost,"/api/servers/"+words[1]+"/"+words[0],nil,nil)
+	case "server-delete":
+		return panel.Do(ctx,http.MethodDelete,"/api/servers/"+words[1],nil,nil)		
 	}
 	return errUsage
 }
@@ -178,13 +185,17 @@ func showServers(ctx context.Context,panel *client.Client) error{
 		Java int `json:"java"`
 		Memory int `json:"memory"`
 		Cores int `json:"cores"`
+		Wanted string `json:"wanted"`
+		State string `json:"state"`
+		SeenAt *time.Time `json:"seen_at"`
+		GaveUp bool `json:"gave_up"`
 	}
 	if err := panel.Do(ctx,http.MethodGet,"/api/servers",nil,&servers); err != nil{return err}
 
-	rows := [][]string{{"ID","НАЗВАНИЕ","ХОЗЯИН","ПК","ПОРТ","НАСТРОЙКИ"}}
+	rows := [][]string{{"ID","НАЗВАНИЕ","ХОЗЯИН","ПК","ПОРТ","СОСТОЯНИЕ","НАСТРОЙКИ"}}
 	for _,s := range servers{
 		settings := fmt.Sprintf("%s, java %d, %d гб, ядер %d",s.Jar,s.Java,s.Memory,s.Cores)
-		rows = append(rows,[]string{s.ID,s.Name,s.Owner,s.Host,strconv.Itoa(s.Port),settings})
+		rows = append(rows,[]string{s.ID,s.Name,s.Owner,s.Host,strconv.Itoa(s.Port),serverStatus(s.Wanted,s.State,s.GaveUp,s.SeenAt),settings})
 	}
 	return table(rows)
 }
@@ -207,4 +218,20 @@ func addServer(ctx context.Context,panel *client.Client,input *bufio.Scanner) er
 		"owner_id":args[0],"host_id":args[1],"jar":args[2],"java":java,"memory":memory,"cores":cores,
 		"name":args[6],
 	},nil)
+}
+
+//че с сервом
+func serverStatus(wanted,state string,gaveUp bool,seenAt *time.Time) string{
+	names := map[string]string{"stopped":"выключен","starting":"грузится","running":"работает","stopping":"выключается","crashed":"упал"}
+	switch{
+	case seenAt == nil:
+		return "еще не смотрел"
+	case time.Since(*seenAt) > 15*time.Second:
+		return "нет связи, последнее: "+names[state]
+	case wanted == "deleted":
+		return "удаляется"
+	case gaveUp:
+		return "падает, жми start"
+	}
+	return names[state]
 }
