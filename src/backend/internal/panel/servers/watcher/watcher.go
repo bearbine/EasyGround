@@ -174,6 +174,7 @@ func (w *Watcher) fix(ctx context.Context, runner servers.Runner,s servers.Serve
 	up := state == servers.Running || state == servers.Starting
 	down := state == servers.Stopped || state == servers.Crashed
 	gaveUp := false
+	pressed := true
 	
 
 	//нажали start,а он лежит = врубаю
@@ -190,7 +191,10 @@ func (w *Watcher) fix(ctx context.Context, runner servers.Runner,s servers.Serve
 			err = runner.Stop(ctx,s.ID)
 		case s.Wanted == servers.WantDeleted && down:
 			err = runner.Delete(ctx,s.ID)
+		default:
+			pressed = false
 	}
+	if pressed{if now,errNow := runner.State(ctx,s.ID); errNow == nil{state = now}}
 
 	w.mu.Lock()
 	defer w.mu.Unlock()

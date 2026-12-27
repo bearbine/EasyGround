@@ -5,6 +5,7 @@ import (
 	"log/slog"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
 
 type Deps struct{
@@ -18,6 +19,7 @@ type Deps struct{
 	Audit AuditReader//чтение аудита
 	URL string//адрес панели, как его видит клиент	
 	Servers ServerStore//игровые сервера
+	Watcher ServerWatcher//че с серверами
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
@@ -34,8 +36,10 @@ func NewHandler(deps Deps) http.Handler{
 
 	//это можно и обычному юзеру, видит он ток свое
 	entered := func(next http.HandlerFunc) http.Handler{return requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(next))}//вошел и пароль не темповый
-	mux.Handle("GET /api/servers",entered(listServers(deps.Servers,deps.Logger)))//список серверов
-	mux.Handle("GET /api/servers/{id}",entered(getServer(deps.Servers,deps.Logger)))//один сервер
+	mux.Handle("GET /api/servers",entered(listServers(deps.Servers,deps.Watcher,deps.Logger)))//список серверов
+	mux.Handle("GET /api/servers/{id}",entered(getServer(deps.Servers,deps.Watcher,deps.Logger)))//один сервер
+	mux.Handle("POST /api/servers/{id}/start",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantRunning)))//врубить
+	mux.Handle("POST /api/servers/{id}/stop",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantStopped)))//вырубить
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 
@@ -49,6 +53,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("POST /api/users/{id}/disable",setUserDisabled(deps.Users,deps.Logger,true))//отключение учетки
 	closed.HandleFunc("POST /api/users/{id}/enable",setUserDisabled(deps.Users,deps.Logger,false))//включение обратно
 	closed.HandleFunc("POST /api/users/{id}/password",resetPassword(deps.Users,deps.Logger))//темповый пароль вместо забытого
+	closed.HandleFunc("DELETE /api/servers/{id}",pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantDeleted))//удаление сервера
 	closed.HandleFunc("GET /api/audit",listAudit(deps.Audit,deps.Logger))//просмотр аудита	
 	closed.HandleFunc("POST /api/servers",requireJSON(createServer(deps.Servers,deps.Logger)))//создание сервера
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(requireAdmin(closed))))//вход, свой пароль, роль админа

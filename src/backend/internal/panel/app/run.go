@@ -65,6 +65,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		Audit:auditStore,
 		URL:"http://"+addr,
 		Servers:serverStore,
+		Watcher:serverWatcher,
 				
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)

@@ -204,6 +204,13 @@ func TestPanel(t *testing.T){
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
 	send("сервер по ID","GET","/api/servers/"+made.ID,admin,"",200)
 	if want := `"name":"survival","owner":"panel-newcomer","host":"pc panel-newcomer","port":25565,`; !strings.Contains(last,want){t.Fatalf("сервер: %s, хотя есть %s",last,want)}
+	send("врубить","POST","/api/servers/"+made.ID+"/start",admin,"",202)
+	for range 50{
+		send("че с сервером","GET","/api/servers/"+made.ID,admin,"",200)
+		if strings.Contains(last,`"state":"starting"`){break}
+		time.Sleep(100*time.Millisecond)
+	}
+	if want := `"wanted":"running","state":"starting"`; !strings.Contains(last,want){t.Fatalf("после start: %s, хотя есть %s",last,want)}
 	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)
 	send("отключение","POST",path+"/disable",tokens.Access,"",204)
 	send("отключенный с токеном","GET","/api/hosts",newcomer,"",401)
@@ -226,7 +233,7 @@ func TestPanel(t *testing.T){
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
-	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, server_start survival, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
 }
 
 //аудит не пустой, а ключ нет
