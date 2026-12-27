@@ -20,6 +20,7 @@ type ServerStore interface{
 	List(ctx context.Context,viewer users.User)([]servers.Server,error)
 	Get(ctx context.Context,viewer users.User,id string)(servers.Server,error)
 	SetWanted(ctx context.Context,actor audit.Actor,viewer users.User,id string,wanted servers.Wanted) error
+	AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error)
 }
 
 //вотчер

@@ -50,8 +50,9 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	checkpoint := filepath.Join(filepath.Dir(cfg.AuditKeyFile),"audit.checkpoint")
 	tasks.Go(func(){guardAudit(tasksCtx,auditStore,checkpoint,logger)})
 	serverStore := postgres.NewServerStore(pool)
-	runner := fake.New()
-	serverWatcher := watcher.New(serverStore,func(string) servers.Runner{return runner},logger)
+	fakeRunner := fake.New()
+	runner := func(string) servers.Runner{return fakeRunner}
+	serverWatcher := watcher.New(serverStore,runner,logger)
 	tasks.Go(func(){serverWatcher.Run(tasksCtx)})
 
 	handler := httptransport.NewHandler(httptransport.Deps{
@@ -66,6 +67,8 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		URL:"http://"+addr,
 		Servers:serverStore,
 		Watcher:serverWatcher,
+		Runner:runner,
+		Closing:ctx,
 				
 	}) // передаем зависимости обработчикам и собираем сервер
 	server := newServer(addr,handler)

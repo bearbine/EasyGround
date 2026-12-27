@@ -3,6 +3,7 @@ package httptransport
 import (
 	"net/http"
 	"log/slog"
+	"context"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
@@ -20,6 +21,8 @@ type Deps struct{
 	URL string//адрес панели, как его видит клиент	
 	Servers ServerStore//игровые сервера
 	Watcher ServerWatcher//че с серверами
+	Runner func(hostID string) servers.Runner//раннер нужного пк
+	Closing context.Context//кончится когда панель выключают	
 }
 //=======================
 // NewHandler создает маршрутизатор хттп запросов панели
@@ -40,6 +43,8 @@ func NewHandler(deps Deps) http.Handler{
 	mux.Handle("GET /api/servers/{id}",entered(getServer(deps.Servers,deps.Watcher,deps.Logger)))//один сервер
 	mux.Handle("POST /api/servers/{id}/start",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantRunning)))//врубить
 	mux.Handle("POST /api/servers/{id}/stop",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantStopped)))//вырубить
+	mux.Handle("GET /api/servers/{id}/console",entered(watchConsole(deps.Servers,deps.Sessions,deps.Runner,deps.Closing,deps.Logger)))//смотреть консоль
+	mux.Handle("POST /api/servers/{id}/command",entered(requireJSON(sendCommand(deps.Servers,deps.Runner,deps.Logger))))//команда в консоль
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 

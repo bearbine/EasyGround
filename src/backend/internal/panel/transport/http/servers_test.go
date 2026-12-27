@@ -40,6 +40,7 @@ func(s *fakeServerStore) SetWanted(ctx context.Context,actor audit.Actor,viewer 
 	s.viewer,s.wanted = viewer.ID,wanted
 	return nil
 }
+func(s *fakeServerStore) AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error){return servers.Server{ID:id},nil}
 //============================================================
 
 //юзер смотрит, адм создает
