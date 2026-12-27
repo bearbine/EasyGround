@@ -96,3 +96,26 @@ func TestConsole(t *testing.T){
 		if _,ok := <-lines; ok{t.Error("консоль не закрылась")}
 	})
 }
+
+//29 живой говорит я живой. обоих держу
+//58 молчун молчит 58. молчун отрезан, живой на связи
+//60 живой молчит 31.отрезан и живой
+func TestAlive(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hub := NewHub()
+		_,silent,leave1 := hub.Join("1")
+		defer leave1()
+		_,alive,leave2 := hub.Join("2")
+		defer leave2()
+
+		time.Sleep(silence-time.Second)
+		hub.Alive("2")
+		hub.Alive("3")
+		time.Sleep(silence-time.Second)
+		if silent.Err() == nil{t.Error("держу молчуна")}
+		if alive.Err() != nil{t.Error("отрезал живого")}
+
+		time.Sleep(2*time.Second)
+		if alive.Err() == nil{t.Error("держу пропавшего")}
+	})
+}

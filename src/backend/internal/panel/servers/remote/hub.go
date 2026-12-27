@@ -7,6 +7,7 @@ import(
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"
@@ -16,6 +17,9 @@ import(
 //ждут отправки
 const queueSize = 100
 
+//агент молчит дольше = пропал
+const silence = 30*time.Second
+
 //агент ответил на то, что я не спрашивал
 var ErrUnknown = errors.New("такой команды не было")
 
@@ -24,6 +28,7 @@ type link struct{
 	commands chan protocol.Command //что послать
 	alive context.Context //не = агент пропал
 	hang context.CancelFunc //положить трубу
+	quiet *time.Timer //кончился = слишком долго молчал
 }
 
 //кто послал команду и ждет ответа
@@ -52,6 +57,7 @@ func NewHub() *Hub{return &Hub{links:make(map[string]*link),waiters:make(map[str
 func (h *Hub) Join(hostID string)(commands <-chan protocol.Command,alive context.Context, leave func()){
 	l := &link{commands:make(chan protocol.Command,queueSize)}
 	l.alive,l.hang = context.WithCancel(context.Background())
+	l.quiet = time.AfterFunc(silence,l.hang)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -60,6 +66,7 @@ func (h *Hub) Join(hostID string)(commands <-chan protocol.Command,alive context
 
 	return l.commands,l.alive,func(){
 		l.hang()
+		l.quiet.Stop()
 		h.mu.Lock()
 		defer h.mu.Unlock()
 
@@ -139,4 +146,12 @@ func (h *Hub) Stream(hostID,id string,body io.Reader,hang func()) error{
 	if w.view.Err() != nil || w.link.Err() != nil{return nil}
 
 	return rows.Err()
+}
+
+//агент сказал что живой
+//тишину считаю заново
+func (h *Hub) Alive(hostID string){
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if l := h.links[hostID]; l != nil{l.quiet.Reset(silence)}
 }
