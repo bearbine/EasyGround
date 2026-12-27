@@ -21,6 +21,7 @@ type ServerStore interface{
 	Get(ctx context.Context,viewer users.User,id string)(servers.Server,error)
 	SetWanted(ctx context.Context,actor audit.Actor,viewer users.User,id string,wanted servers.Wanted) error
 	AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error)
+	SetSettings(ctx context.Context,actor audit.Actor,id,name string,spec servers.Spec) error
 }
 
 //вотчер
@@ -57,6 +58,15 @@ type serverResponse struct{
 	SeenAt *time.Time `json:"seen_at"`
 	GaveUp bool `json:"gave_up"` 
 	CreatedAt time.Time `json:"created_at"`	
+}
+
+//новые настройки
+type settingsRequest struct{
+	Name string `json:"name"`
+	Jar string `json:"jar"`
+	Java int `json:"java"`
+	Memory int `json:"memory"`
+	Cores int `json:"cores"`
 }
 
 //===========================================================================
@@ -152,5 +162,32 @@ func pressServer(store ServerStore,watcher ServerWatcher, logger *slog.Logger,wa
 		}
 		watcher.Wake(id)
 		w.WriteHeader(http.StatusAccepted)//202
+	}
+}
+
+//смена настроек
+//если вкл то не подхватит
+//только после рестарта
+func changeSettings(store ServerStore,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		var request settingsRequest
+		if !readJSON(w,r,&request){return}
+		spec := servers.Spec{Jar:request.Jar,Java:request.Java,Memory:request.Memory,Cores:request.Cores}
+		if err := spec.Validate(); err != nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
+
+		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
+		defer cancel()
+		err := store.SetSettings(ctx,currentActor(r),r.PathValue("id"),request.Name,spec)
+		switch{
+		case errors.Is(err,servers.ErrInvalidName):
+			http.Error(w,servers.ErrInvalidName.Error(),http.StatusBadRequest)
+		case errors.Is(err,servers.ErrNotFound):
+			http.Error(w,"сервер не найден",http.StatusNotFound)
+		case err != nil://база сломалась
+			logger.Error("настройки сервера","error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось сохранить настройки",http.StatusInternalServerError)
+		default://сохранил
+			w.WriteHeader(http.StatusNoContent)
+		}
 	}
 }

@@ -41,11 +41,17 @@ func(s *fakeServerStore) SetWanted(ctx context.Context,actor audit.Actor,viewer 
 	return nil
 }
 func(s *fakeServerStore) AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error){return servers.Server{ID:id},nil}
+
+func(s *fakeServerStore) SetSettings(ctx context.Context,actor audit.Actor,id,name string,spec servers.Spec) error{
+	s.created++
+	return nil
+}
 //============================================================
 
 //юзер смотрит, адм создает
 func TestServerRights(t *testing.T){
 	body := `{"name":"сервер","owner_id":"1","host_id":"2","jar":"paper.jar","java":21,"memory":4,"cores":2}`
+	settings := `{"name":"сервер","jar":"paper.jar","java":21,"memory":64,"cores":2}`
 	tests := []struct{
 		name string
 		role users.Role
@@ -58,6 +64,12 @@ func TestServerRights(t *testing.T){
 		//юзер смотрит
 		{"user_list",users.RoleUser,http.MethodGet,"/api/servers","",http.StatusOK,0},
 		{"user_get",users.RoleUser,http.MethodGet,"/api/servers/1","",http.StatusNotFound,0},
+		
+		//юзер пробует дать себе больше памяти, нельзя
+		{"user_settings",users.RoleUser,http.MethodPut,"/api/servers/1/settings",settings,http.StatusForbidden,0},
+		{"admin_settings",users.RoleAdmin,http.MethodPut,"/api/servers/1/settings",settings,http.StatusNoContent,1},
+		//мало памяти, до базы не доходит
+		{"bad_settings",users.RoleAdmin,http.MethodPut,"/api/servers/1/settings",strings.Replace(settings,"64","1",1),http.StatusBadRequest,0},
 		//юзер пробует создать, нельзя
 		{"user_create",users.RoleUser,http.MethodPost,"/api/servers",body,http.StatusForbidden,0},
 		{"admin_create",users.RoleAdmin,http.MethodPost,"/api/servers",body,http.StatusCreated,1},
@@ -98,6 +110,7 @@ func TestServerButtons(t *testing.T){
 		{"user_stop",users.RoleUser,http.MethodPost,"/api/servers/server-1/stop",http.StatusAccepted,servers.WantStopped},
 		{"user_delete",users.RoleUser,http.MethodDelete,"/api/servers/server-1",http.StatusForbidden,""},
 		{"admin_delete",users.RoleAdmin,http.MethodDelete,"/api/servers/server-1",http.StatusAccepted,servers.WantDeleted},
+		{"user_restart",users.RoleUser,http.MethodPost,"/api/servers/server-1/restart",http.StatusAccepted,servers.WantRestart},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){

@@ -43,6 +43,7 @@ func NewHandler(deps Deps) http.Handler{
 	mux.Handle("GET /api/servers/{id}",entered(getServer(deps.Servers,deps.Watcher,deps.Logger)))//один сервер
 	mux.Handle("POST /api/servers/{id}/start",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantRunning)))//врубить
 	mux.Handle("POST /api/servers/{id}/stop",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantStopped)))//вырубить
+	mux.Handle("POST /api/servers/{id}/restart",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantRestart)))//перезапустить	
 	mux.Handle("GET /api/servers/{id}/console",entered(watchConsole(deps.Servers,deps.Sessions,deps.Runner,deps.Closing,deps.Logger)))//смотреть консоль
 	mux.Handle("POST /api/servers/{id}/command",entered(requireJSON(sendCommand(deps.Servers,deps.Runner,deps.Logger))))//команда в консоль
 	//все остальное в /api/ только после входа
@@ -59,6 +60,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("POST /api/users/{id}/enable",setUserDisabled(deps.Users,deps.Logger,false))//включение обратно
 	closed.HandleFunc("POST /api/users/{id}/password",resetPassword(deps.Users,deps.Logger))//темповый пароль вместо забытого
 	closed.HandleFunc("DELETE /api/servers/{id}",pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantDeleted))//удаление сервера
+	closed.HandleFunc("PUT /api/servers/{id}/settings",requireJSON(changeSettings(deps.Servers,deps.Logger)))//смена настроек сервера
 	closed.HandleFunc("GET /api/audit",listAudit(deps.Audit,deps.Logger))//просмотр аудита	
 	closed.HandleFunc("POST /api/servers",requireJSON(createServer(deps.Servers,deps.Logger)))//создание сервера
 	mux.Handle("/api/",requireLogin(deps.Sessions,deps.Logger,requireOwnPassword(requireAdmin(closed))))//вход, свой пароль, роль админа

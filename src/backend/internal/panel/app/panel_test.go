@@ -212,6 +212,8 @@ func TestPanel(t *testing.T){
 	}
 	if want := `"wanted":"running","state":"starting"`; !strings.Contains(last,want){t.Fatalf("после start: %s, хотя есть %s",last,want)}
 	send("команда пока грузится","POST","/api/servers/"+made.ID+"/command",admin,`{"command":"op vova"}`,409)
+	send("новые настройки","PUT","/api/servers/"+made.ID+"/settings",admin,`{"name":"survival","jar":"paper.jar","java":21,"memory":8,"cores":2}`,204)
+	send("перезапустить","POST","/api/servers/"+made.ID+"/restart",admin,"",202)
 	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)
 	send("отключение","POST",path+"/disable",tokens.Access,"",204)
 	send("отключенный с токеном","GET","/api/hosts",newcomer,"",401)
@@ -234,7 +236,7 @@ func TestPanel(t *testing.T){
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
-	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, server_start survival, server_command survival: op vova, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, server_start survival, server_command survival: op vova, server_settings survival: paper.jar, java 21, 4 гб, ядер 2 -> survival: paper.jar, java 21, 8 гб, ядер 2, server_restart survival, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
 }
 
 //аудит не пустой, а ключ нет
