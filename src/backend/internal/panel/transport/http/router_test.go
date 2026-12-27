@@ -152,3 +152,35 @@ func TestRoutesRequireOwnPassword(t *testing.T){
 	if w.Code != http.StatusForbidden{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusForbidden)}
 	if got := w.Body.String(); got != "сначала смените пароль\n"{t.Fatalf("ответ: %q, хотя сначала смените пароль",got)}
 }
+
+
+//обычный юзер везде должен получить 403
+func TestRoutesAdminOnly(t *testing.T){
+	sessions := &fakeSessionStore{user:users.User{Role:users.RoleUser}}
+	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Sessions:sessions})
+
+	for _,route := range []string{
+		"GET /api/hosts",
+		"POST /api/hosts",
+		"GET /api/hosts/1",
+		"PATCH /api/hosts/1",
+		"DELETE /api/hosts/1",
+		"GET /api/users",
+		"POST /api/users",
+		"POST /api/users/1/disable",
+		"POST /api/users/1/enable",
+		"POST /api/users/1/password",
+		"POST /api/servers",
+		"DELETE /api/servers/1",
+		"PUT /api/servers/1/settings",
+		"GET /api/audit",
+	}{
+		method,path,_ := strings.Cut(route," ")
+		r := httptest.NewRequest(method,path,nil)
+		r.Header.Set("Authorization","DPoP access-token")
+		w := httptest.NewRecorder()
+
+		handler.ServeHTTP(w,signed(r))
+		if w.Code != http.StatusForbidden || w.Body.String() != "недостаточно прав\n"{t.Errorf("%s: %d %q",route,w.Code,w.Body.String())}
+	}
+}
