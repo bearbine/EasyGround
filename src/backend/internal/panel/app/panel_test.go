@@ -23,6 +23,8 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
+	"github.com/bearbine/EasyGround/src/backend/internal/agent/connection"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
 )
 
 const(
@@ -72,19 +74,24 @@ func createPanelUser(t *testing.T,adminPool *pgxpool.Pool){
 	})
 }
 
-//запускает настоящую панель на свободном порту, ретурним ее адрес
-//после теста останавливает и ждем что она без ошибок вышла
-func startPanel(t *testing.T,databaseURL string) string{
+//свободный порт
+func freeAddr(t *testing.T) string{
 	t.Helper()
-	//порт 0 знаичт что система даст любой свободный
 	listener,err := net.Listen("tcp","127.0.0.1:0")
 	if err != nil{t.Fatalf("свободный порт: %v",err)}
-	addr := listener.Addr().String()
-	if err := listener.Close(); err != nil{t.Fatalf("освобождение порта: %v",err)}
+	defer func(){_ = listener.Close()}()
+
+	return listener.Addr().String()
+}
+
+//запускает панель
+func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
+	t.Helper()
+	addr,agentAddr := freeAddr(t),freeAddr(t)
 
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL:databaseURL,AuditKeyFile:filepath.Join(t.TempDir(),"audit.key")},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, AuditKeyFile: filepath.Join(t.TempDir(),"audit.key")},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{
@@ -99,12 +106,12 @@ func startPanel(t *testing.T,databaseURL string) string{
 	for range 50{
 		if response,err := http.Get("http://"+addr+"/healthz"); err == nil{
 			_ = response.Body.Close()
-			return "http://"+addr
+			return "http://"+addr,agentAddr
 		}
 		time.Sleep(100*time.Millisecond)
 	}
 	t.Fatal("панель не запустилась")
-	return ""
+	return "",""
 }
 
 
@@ -114,7 +121,7 @@ func TestPanel(t *testing.T){
 	adminPool := openPanelDB(t,"TEST_DATABASE_URL")
 	openPanelDB(t,"TEST_APP_DATABASE_URL")
 	createPanelUser(t,adminPool)
-	url := startPanel(t,os.Getenv("TEST_APP_DATABASE_URL"))
+	url,agentAddr := startPanel(t,os.Getenv("TEST_APP_DATABASE_URL"))
 
 	//токены из последнего ответа
 	var tokens struct{
@@ -200,6 +207,7 @@ func TestPanel(t *testing.T){
 	send("создание пк","POST","/api/hosts",admin,`{"name":"pc panel-newcomer"}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор пк: %v",err)}
 	hostID := made.ID
+	go connection.New(agentAddr,hostID,fake.New(),&http.Transport{},slog.New(slog.DiscardHandler)).Run(t.Context())
 	send("создание сервера","POST","/api/servers",admin,`{"name":"survival","owner_id":"`+strings.TrimPrefix(path,"/api/users/")+`","host_id":"`+hostID+`","jar":"paper.jar","java":21,"memory":4,"cores":2}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
 	send("сервер по ID","GET","/api/servers/"+made.ID,admin,"",200)

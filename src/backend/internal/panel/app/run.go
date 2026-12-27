@@ -4,24 +4,25 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
-	"time"
 	"log/slog"
-	"sync"
+	"net/http"
 	"path/filepath"
+	"sync"
+	"time"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
-	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/remote"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/watcher"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
+	agenttransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/agent"
+	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
 )
+
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
-func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger) error {
-	if err := checkAddr(addr); err != nil{return err}
+func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *slog.Logger) error {
+	if err := errors.Join(checkAddr(addr),checkAddr(agentAddr)); err != nil{return err}
 	//ключ нужен до подключение
 	//без него ниче в аудите не будет
 	auditKey,err := openAuditKey(ctx,cfg)
@@ -50,9 +51,8 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	checkpoint := filepath.Join(filepath.Dir(cfg.AuditKeyFile),"audit.checkpoint")
 	tasks.Go(func(){guardAudit(tasksCtx,auditStore,checkpoint,logger)})
 	serverStore := postgres.NewServerStore(pool)
-	fakeRunner := fake.New()
-	runner := func(string) servers.Runner{return fakeRunner}
-	serverWatcher := watcher.New(serverStore,runner,logger)
+	hub := remote.NewHub()
+	serverWatcher := watcher.New(serverStore,hub.Runner,logger)
 	tasks.Go(func(){serverWatcher.Run(tasksCtx)})
 
 	handler := httptransport.NewHandler(httptransport.Deps{
@@ -67,20 +67,20 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 		URL:"http://"+addr,
 		Servers:serverStore,
 		Watcher:serverWatcher,
-		Runner:runner,
+		Runner:hub.Runner,
 		Closing:ctx,
 				
 	}) // передаем зависимости обработчикам и собираем сервер
-	server := newServer(addr,handler)
-
-	//канал дает нам результат
-	//в то время буфер дает отправить результат без простоя
-	serverErr := make(chan error,1)
-
-	//запустим сервак что бы следить за сигналом
-	go func() {
-		serverErr <- server.ListenAndServe()
-	}()
+	
+	doors := []*http.Server{
+		newServer(addr,handler),//клиенты
+		newServer(agentAddr,agenttransport.NewHandler(hub,hostStore,ctx,logger)),
+	}
+	serverErr := make(chan error,len(doors))
+	for _,door := range doors{
+		go func(){serverErr <- door.ListenAndServe()}()
+		defer func(){_ = door.Close()}()
+	}
 	
 	//смотрим ошибку или запрос 
 	select{
@@ -100,11 +100,9 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	defer cancel()
 
 	//стопим соединение и ждем запросы
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		//если время вышло, то закрываем
-		_ = server.Close()
-		return fmt.Errorf("остановка HTTP: %w", err)
-	}
+	var failed error
+	for _,door := range doors{failed = errors.Join(failed,door.Shutdown(shutdownCtx))}
+	if failed != nil{return fmt.Errorf("остановка HTTP: %w",failed)}
 
-	return nil 
+	return nil
 }

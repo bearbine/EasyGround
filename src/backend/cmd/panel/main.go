@@ -26,6 +26,7 @@ func run() int {
 	
 	//адрес можно менять параметром -addr при запуске(не забыть)
 	addr := flag.String("addr", "127.0.0.1:8080", "HTTP")
+	agentAddr := flag.String("agent-addr","127.0.0.1:8081","дверь для агентов")
 	flag.Parse()
 
 	//структурированные логи
@@ -45,8 +46,8 @@ func run() int {
 	)
 	defer stop()
 
-	logger.Info("запуск","addr", *addr)
-	if err := app.Run(ctx, *addr,cfg,logger); err != nil {
+	logger.Info("запуск","addr", *addr,"agent_addr", *agentAddr)
+	if err := app.Run(ctx, *addr, *agentAddr,cfg,logger); err != nil {
 		logger.Error("завершение с ошибкой","error",err)
 		return 1
 	}

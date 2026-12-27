@@ -40,6 +40,8 @@ func TestCheckAddr(t *testing.T){
 
 //панель проверяет адрес раньше всего даж до базы
 func TestRunRejectsPublicAddr(t *testing.T){
-	err := Run(t.Context(),"0.0.0.0:8080",config.Config{},slog.New(slog.DiscardHandler))
-	if !errors.Is(err,errPublicAddr){t.Fatalf("ошибка: %v, хотя %v",err,errPublicAddr)}
+	for _,addrs := range [][2]string{{"0.0.0.0:8080","127.0.0.1:8081"},{"127.0.0.1:8080","0.0.0.0:8081"}}{
+		err := Run(t.Context(),addrs[0],addrs[1],config.Config{},slog.New(slog.DiscardHandler))
+		if !errors.Is(err,errPublicAddr){t.Errorf("%v: %v, хотя %v",addrs,err,errPublicAddr)}
+	}
 }
