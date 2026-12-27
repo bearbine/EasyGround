@@ -41,7 +41,7 @@ func New() *Console{return &Console{next:1,viewers:make(map[*viewer]bool)}}
 func (c *Console) Write(text string){
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	line := Line{c.next,clean(text)}
+	line := Line{c.next,Clean(text)}
 	c.next++
 	c.last = append(c.last,line)
 	if len(c.last) > keepLines{c.last = slices.Clone(c.last[len(c.last)-keepLines:])}

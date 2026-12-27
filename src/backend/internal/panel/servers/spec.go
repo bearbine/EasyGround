@@ -25,10 +25,10 @@ var ErrInvalidSpec = errors.New("некорректные настройки с�
 
 //найстройки сервера
 type Spec struct{
-	Jar string //джарник
-	Java int //версия джавы
-	Memory int //гб
-	Cores int //ядра
+	Jar string `json:"jar"` //джарник
+	Java int `json:"java"` //версия джавы
+	Memory int `json:"memory"` //гб
+	Cores int `json:"cores"` //ядра
 }
 
 //====================================================
