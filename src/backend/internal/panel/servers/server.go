@@ -15,8 +15,17 @@ type Server struct{
 	Host string //как пк зовут
 	Port int //порт для игроков
 	Spec //настройки
+	Wanted Wanted //хочу что то
 	CreatedAt time.Time
 }
+
+//чего хотят от сервера
+type Wanted string
+const(
+	WantRunning Wanted = "running" // хочу что бы работал
+	WantStopped Wanted = "stopped" // хочу что бы остановился
+	WantDeleted Wanted = "deleted" // хочу что бы удалился
+)
 
 var ErrInvalidName = errors.New("некорректное название сервера")
 var ErrNoOwner = errors.New("такого юзера нет")

@@ -1,24 +1,34 @@
 package postgres
 
-import(
+import (
 	"context"
 	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 //сервер в базе
 type ServerStore struct{pool *pgxpool.Pool}
 
+//какой ивент запись в аудит
+var wantedEvents = map[servers.Wanted]audit.Event{
+	servers.WantRunning:audit.ServerStart,
+	servers.WantStopped:audit.ServerStop,
+	servers.WantDeleted:audit.ServerDelete,
+}
+
 //юзаю открытый пул
 func NewServerStore(pool *pgxpool.Pool) *ServerStore{return &ServerStore{pool:pool}}
+
+//сервера для вотчера
+func (s *ServerStore) All(ctx context.Context)([]servers.Server,error){return s.find(ctx,users.User{ID:"00000000-0000-0000-0000-000000000000",Role:users.RoleAdmin},"")}
 
 //важно
 //админ видит все
@@ -76,7 +86,7 @@ func (s *ServerStore) Get(ctx context.Context,viewer users.User,id string)(serve
 func (s *ServerStore) find(ctx context.Context,viewer users.User,id string)([]servers.Server,error){
 	rows,err := s.pool.Query(ctx,`
 		SELECT s.id::text, s.name, s.owner_id::text, u.username AS owner, s.host_id::text, h.name AS host,
-			s.port, s.jar, s.java, s.memory, s.cores, s.created_at
+			s.port, s.jar, s.java, s.memory, s.cores, s.wanted, s.created_at
 		FROM public.servers s
 		JOIN public.users u ON u.id = s.owner_id
 		JOIN public.hosts h ON h.id = s.host_id
@@ -89,4 +99,34 @@ func (s *ServerStore) find(ctx context.Context,viewer users.User,id string)([]se
 	if err != nil {return nil,fmt.Errorf("чтение серверов: %w",err)}
 
 	return found,nil
+}
+
+//чего хочу
+func (s *ServerStore) SetWanted(ctx context.Context,actor audit.Actor,viewer users.User,id string,wanted servers.Wanted) error{
+	id,err := hosts.NormalizeID(id)
+	if err != nil{return servers.ErrNotFound}
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		var name string
+		err := tx.QueryRow(ctx,`
+			UPDATE public.servers
+			SET wanted = $4
+			WHERE id = $1::uuid AND (owner_id = $2::uuid OR $3) AND wanted <> 'deleted'
+			RETURNING name
+		`,id,viewer.ID,viewer.Role == users.RoleAdmin,string(wanted)).Scan(&name)
+		if errors.Is(err,pgx.ErrNoRows){return servers.ErrNotFound}
+		if err != nil{return err}
+
+		return addAudit(ctx,tx,actor,wantedEvents[wanted],name)
+	})
+	if err != nil{return fmt.Errorf("смена состояния сервера: %w",err)}
+
+	return nil
+}
+
+//стирка сервера с базы
+//ТОЛЬКО когда раннер уже стер
+func (s *ServerStore) Remove(ctx context.Context,id string) error{
+	if _,err := s.pool.Exec(ctx,"DELETE FROM public.servers WHERE id = $1::uuid AND wanted = 'deleted'",id); err != nil{return fmt.Errorf("удаление сервера: %w",err)}
+
+	return nil
 }

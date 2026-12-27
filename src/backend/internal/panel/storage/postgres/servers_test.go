@@ -50,4 +50,15 @@ func TestServerStore(t *testing.T){
 	if _,err := store.Create(ctx,hostActor,"сервер",host.ID,host.ID,spec); !errors.Is(err,servers.ErrNoOwner){t.Fatalf("нет юзера: %v, хотя ErrNoOwner",err)}
 	if _,err := store.Create(ctx,hostActor,"сервер",owner.ID,owner.ID,spec); !errors.Is(err,servers.ErrNoHost){t.Fatalf("нет пк: %v, хотя ErrNoHost",err)}
 	if _,err := store.Create(ctx,hostActor,"сервер",owner.ID,host.ID,servers.Spec{}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("пустые настройки: %v, хотя ErrInvalidSpec",err)}
+
+	press := func(who users.User,wanted servers.Wanted) error{return store.SetWanted(ctx,hostActor,who,got.ID,wanted)}
+	if err := press(stranger,servers.WantRunning); !errors.Is(err,servers.ErrNotFound){t.Fatalf("чужой жмет start: %v, хотя ErrNotFound",err)}
+	if err := press(owner,servers.WantRunning); err != nil{t.Fatalf("хозяин жмет start: %v",err)}
+	if got,err := store.Get(ctx,owner,got.ID); err != nil || got.Wanted != servers.WantRunning{t.Fatalf("после start: %q %v",got.Wanted,err)}
+	if err := store.Remove(ctx,got.ID); err != nil{t.Fatalf("удаление: %v",err)}
+	if _,err := store.Get(ctx,owner,got.ID); err != nil{t.Fatalf("рабочий пропал: %v",err)}
+	if err := press(admin,servers.WantDeleted); err != nil{t.Fatalf("админ удаляет: %v",err)}
+	if err := press(owner,servers.WantRunning); !errors.Is(err,servers.ErrNotFound){t.Fatalf("start удаляемого: %v, хотя ErrNotFound",err)}
+	if err := store.Remove(ctx,got.ID); err != nil{t.Fatalf("удаление: %v",err)}
+	if left,err := store.List(ctx,owner); err != nil || len(left) != 4{t.Fatalf("осталось %d, хотя 4, %v",len(left),err)}
 }

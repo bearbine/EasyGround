@@ -26,6 +26,9 @@ const(
 	TokenReuse Event = "token_reuse" //повтор старого токена
 	TokenStolen Event = "token_stolen" //токен пришел не с овнер девайса
 	ServerCreate Event = "server_create" //создал игровой сервер
+	ServerStart Event = "server_start" //врубил
+	ServerStop Event = "server_stop"//вырубил
+	ServerDelete Event = "server_delete" //удалил
 )
 
 //==============================================
