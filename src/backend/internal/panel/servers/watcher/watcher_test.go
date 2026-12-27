@@ -84,7 +84,9 @@ func TestWatcherButtons(t *testing.T){
 
 		lines,err := runner.Console(t.Context(),"1",0)
 		if err != nil{t.Fatalf("консоль: %v",err)}
+		store.mu.Lock()
 		store.list[0].Memory = 8
+		store.mu.Unlock()
 		store.press(servers.WantRestart)
 		time.Sleep(time.Minute)
 		check("restart",servers.Running)
