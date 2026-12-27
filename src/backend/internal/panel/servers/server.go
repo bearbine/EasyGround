@@ -25,6 +25,7 @@ const(
 	WantRunning Wanted = "running" // хочу что бы работал
 	WantStopped Wanted = "stopped" // хочу что бы остановился
 	WantDeleted Wanted = "deleted" // хочу что бы удалился
+	WantRestart Wanted = "restarting" // хочу что бы перезапустился
 )
 
 var ErrInvalidName = errors.New("некорректное название сервера")

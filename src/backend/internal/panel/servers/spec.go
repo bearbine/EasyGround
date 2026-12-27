@@ -48,3 +48,5 @@ func (s Spec) Validate() error{
 	}
 	return nil
 }
+
+func (s Spec) Text() string{return fmt.Sprintf("%s, java %d, %d гб, ядер %d",s.Jar,s.Java,s.Memory,s.Cores)}

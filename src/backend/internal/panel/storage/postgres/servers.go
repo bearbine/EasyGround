@@ -22,6 +22,7 @@ var wantedEvents = map[servers.Wanted]audit.Event{
 	servers.WantRunning:audit.ServerStart,
 	servers.WantStopped:audit.ServerStop,
 	servers.WantDeleted:audit.ServerDelete,
+	servers.WantRestart:audit.ServerRestart,
 }
 
 //юзаю открытый пул
@@ -139,4 +140,37 @@ func (s *ServerStore) AddCommand(ctx context.Context,actor audit.Actor,viewer us
 	if err != nil{return servers.Server{},fmt.Errorf("запись команды: %w",err)}
 
 	return server,nil
+}
+
+//новые настройки
+func (s *ServerStore) SetSettings(ctx context.Context,actor audit.Actor,id,name string,spec servers.Spec) error{
+	id,err := hosts.NormalizeID(id)
+	if err != nil{return servers.ErrNotFound}
+	if name,err = hosts.NormalizeName(name); err != nil{return servers.ErrInvalidName}
+	if err := spec.Validate(); err != nil{return err}
+
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		var oldName string
+		var old servers.Spec
+		err := tx.QueryRow(ctx,`
+			UPDATE public.servers
+			SET name = $2, jar = $3, java = $4, memory = $5, cores = $6
+			WHERE id = $1::uuid AND wanted <> 'deleted'
+			RETURNING old.name, old.jar, old.java, old.memory, old.cores
+		`,id,name,spec.Jar,spec.Java,spec.Memory,spec.Cores).Scan(&oldName,&old.Jar,&old.Java,&old.Memory,&old.Cores)
+		if errors.Is(err,pgx.ErrNoRows){return servers.ErrNotFound}
+		if err != nil{return err}
+
+		return addAudit(ctx,tx,actor,audit.ServerSettings,oldName+": "+old.Text()+" -> "+name+": "+spec.Text())
+	})
+	if err != nil{return fmt.Errorf("смена настроек сервера: %w",err)}
+
+	return nil
+}
+
+//рестартнут
+func (s *ServerStore) Restarted(ctx context.Context,id string) error{
+	if _,err := s.pool.Exec(ctx,"UPDATE public.servers SET wanted = 'running' WHERE id = $1::uuid AND wanted = 'restarting'",id); err != nil{return fmt.Errorf("перезапуск сервера: %w",err)}
+
+	return nil
 }

@@ -28,8 +28,10 @@ const(
 	ServerCreate Event = "server_create" //создал игровой сервер
 	ServerStart Event = "server_start" //врубил
 	ServerStop Event = "server_stop"//вырубил
+	ServerRestart Event = "server_restart" //перезапустил
 	ServerDelete Event = "server_delete" //удалил
 	ServerCommand Event = "server_command" //послал команду в консоль
+	ServerSettings Event = "server_settings" //поменял настройки
 )
 
 //==============================================
