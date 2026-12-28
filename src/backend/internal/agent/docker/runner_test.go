@@ -35,6 +35,7 @@ func TestRunner(t *testing.T){
 	t.Cleanup(func(){//если упадет на середине
 		ctx := context.Background()
 		_ = c.ask(ctx,"DELETE",container(id)+"?force=1",nil,nil)
+		_ = r.remove(ctx,network(id))
 		_ = r.wipe(ctx,id)
 	})
 	spec := servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2}
@@ -96,6 +97,9 @@ func TestRunner(t *testing.T){
 	if got := read("walls",10); got != want{t.Errorf("стены:\n%s\nхотя\n%s",got,want)}
 	ok("команда",r.Send(ctx,id,"op vova"))
 	hear(r,"услышал op vova")
+	var plugged struct{Containers map[string]any}
+	ok("сеть",c.ask(ctx,"GET",network(id),nil,&plugged))
+	if len(plugged.Containers) != 1{t.Errorf("в сети сервера %d, хотя 1",len(plugged.Containers))}
 
 	//раннер перезапустили, сервер работал дальше
 	fresh,err := New("",0,folder,"",slog.New(slog.DiscardHandler))
@@ -138,6 +142,7 @@ func TestRunner(t *testing.T){
 	ok("убийство",c.ask(ctx,"POST",container(id)+"/kill",nil,nil))
 	ok("ждем",c.ask(ctx,"POST",container(id)+"/wait",nil,nil))
 	ok("снос",errors.Join(r.Delete(ctx,id),r.Delete(ctx,id)))
+	if err := c.ask(ctx,"GET",network(id),nil,nil); !errors.Is(err,errMissing){t.Errorf("сеть после сноса: %v, хотя errMissing",err)}
 	if _,err := r.State(ctx,id); !errors.Is(err,servers.ErrNotFound){t.Errorf("после сноса: %v, хотя ErrNotFound",err)}
 
 	//сегодня лежит, через неделю стерт

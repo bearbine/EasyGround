@@ -89,11 +89,15 @@ func (r *Runner) Start(ctx context.Context,id string) error{
 	return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))
 }
 
+//где сеть
+func network(id string) string{return "/networks/"+prefix+id}
+
 //образ с нужной джавой
 func (r *Runner) javaImage(java int) string{return strings.ReplaceAll(r.image,"{java}",strconv.Itoa(java))}
 
 //какую папку видно внутри
 func (r *Runner) mounts(folder string) []any{return []any{map[string]any{"Type":"bind","Source":filepath.Join(r.folders.Name(),folder),"Target":dataDir}}}
+
 
 //======================================================================
 
@@ -122,6 +126,7 @@ func (r *Runner) box(id string,port int,spec servers.Spec) map[string]any{
 			"MemorySwap":memory,//без подкачки
 			"NanoCpus":int64(spec.Cores)*1e9,
 			"PidsLimit":maxProcesses,
+			"NetworkMode":prefix+id,
 			"CapDrop":[]string{"ALL"},
 			"SecurityOpt":[]string{"no-new-privileges"},
 			"ReadonlyRootfs":true,//писать ток в свою папку
@@ -152,8 +157,11 @@ func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec
 	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
 	if err == nil && !down(state){return nil}
 
-	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+
+	if err := r.remove(ctx,container(id)); err != nil{return err}
+	if err := r.remove(ctx,network(id)); err != nil{return err}
 	if err := r.folders.MkdirAll(id,0o755); err != nil{return err}
+	if err := r.docker.ask(ctx,"POST","/networks/create",map[string]any{"Name":prefix+id},nil); err != nil{return err}
 	if err := r.make(ctx,id,r.box(id,port,spec)); err != nil{return err}
 
 	return r.giveFolder(ctx,id)
@@ -172,7 +180,8 @@ func (r *Runner) giveFolder(ctx context.Context,id string) error{
 //удаление
 //конт сразу, а папка в корзину
 func (r *Runner) Delete(ctx context.Context,id string) error{
-	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	if err := r.remove(ctx,container(id)); err != nil{return err}
+	if err := r.remove(ctx,network(id)); err != nil{return err}
 	r.server(id).hang(nil)
 	r.servers.Delete(id)
 	if err := r.folders.MkdirAll(trash,0o755); err != nil{return err}
@@ -210,7 +219,7 @@ func (r *Runner) wipe(ctx context.Context,folder string) error{
 			"Mounts":r.mounts(folder),
 		},
 	}
-	if err := r.docker.ask(ctx,"DELETE",container(sweeper)+"?force=1",nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	if err := r.remove(ctx,container(sweeper)+"?force=1"); err != nil{return err}
 	if err := r.make(ctx,sweeper,box); err != nil{return err}
 	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/start",nil,nil); err != nil{return err}
 	var end struct{StatusCode int}
@@ -270,4 +279,12 @@ func (r *Runner) Stop(ctx context.Context,id string) error{
 	go r.shutdown(context.WithoutCancel(ctx),id)
 
 	return nil
+}
+
+//удаляю в докере
+func (r *Runner) remove(ctx context.Context,path string) error{
+	err := r.docker.ask(ctx,"DELETE",path,nil,nil)
+	if errors.Is(err,errMissing){return nil}
+
+	return err
 }
