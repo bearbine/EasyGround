@@ -19,14 +19,16 @@ const spy = `{ id -u; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.m
 grep -E 'CapBnd|NoNewPrivs|Seccomp:' /proc/self/status | tr -d '\t'
 touch /var/tmp/evil 2>/dev/null || echo диск закрыт
 touch /data/evil 2>/dev/null || echo чужое закрыто; } > walls
-echo 1 >> world; echo готов
-while read -r line; do echo "услышал $line"; done`
+echo 1 >> world; read -r line; [ "$line" = сломайся ] && exit 0
+echo "Done (0.1s)! For help"
+while read -r line; do echo "услышал $line"; [ "$line" = stop ] && [ ! -e /tmp/stuck ] && exit 0; [ "$line" = зависни ] && touch /tmp/stuck; done`
 
 //сервер в настоящем докере
 func TestRunner(t *testing.T){
 	c,ctx,folder := openDocker(t),t.Context(),t.TempDir()
 	r,err := New("",0,folder,"eclipse-temurin:{java}-jre",slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("раннер: %v",err)}
+	r.patience = 300*time.Millisecond
 	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c",spy}}
 
 	const id = "00000000-0000-4000-8000-000000000000"
@@ -63,6 +65,14 @@ func TestRunner(t *testing.T){
 		for line := range lines{if line.Text == want{return}}
 		t.Fatalf("в консоли нет: %s",want)
 	}
+	wait := func(step string,want servers.State){
+		t.Helper()
+		for range 50{
+			if got,_ := r.State(ctx,id); got == want{return}
+			time.Sleep(100*time.Millisecond)
+		}
+		state(step,want)
+	}
 
 
 	//======
@@ -71,13 +81,19 @@ func TestRunner(t *testing.T){
 	if err := r.Create(ctx,"../evil",25664,spec); err == nil{t.Fatal("вылез из своей папки")}
 	ok("создание",r.Create(ctx,id,25664,spec))
 	state("создан",servers.Stopped)
+
+	//грузится пока не скажет Done
 	ok("запуск",r.Start(ctx,id))
-	state("запустился",servers.Running)
+	state("грузится",servers.Starting)
+	if err := r.Send(ctx,id,"list"); !errors.Is(err,servers.ErrNotRunning){t.Errorf("команда пока грузится: %v, хотя ErrNotRunning",err)}
+	ok("догрузился",r.server(id).send(ctx,"грузись"))
+	wait("сказал Done",servers.Running)
 	ok("повтор запуска",r.Start(ctx,id))
 	ok("повтор создания",r.Create(ctx,id,25664,spec))
+
+	//так должен видеть мир
 	want := "1000\n4294967296\n0\n200000 100000\n512\nCapBnd:0000000000000000\nNoNewPrivs:1\nSeccomp:2\nдиск закрыт\nчужое закрыто\n"
 	if got := read("walls",10); got != want{t.Errorf("стены:\n%s\nхотя\n%s",got,want)}
-	hear(r,"готов")
 	ok("команда",r.Send(ctx,id,"op vova"))
 	hear(r,"услышал op vova")
 
@@ -85,7 +101,7 @@ func TestRunner(t *testing.T){
 	fresh,err := New("",0,folder,"",slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("новый раннер: %v",err)}
 	fresh.docker = c
-	hear(fresh,"готов")
+	hear(fresh,"Done (0.1s)! For help")
 	ok("команда от нового",fresh.Send(ctx,id,"list"))
 	hear(r,"услышал list")
 
@@ -96,8 +112,27 @@ func TestRunner(t *testing.T){
 	if err := r.Send(ctx,id,"list"); !errors.Is(err,servers.ErrNotRunning){t.Errorf("команда убитому: %v, хотя ErrNotRunning",err)}
 	ok("новый контейнер",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id)))
 	read("world",2)
-	ok("команда в новый контейнер",r.Send(ctx,id,"help"))
-	hear(r,"услышал help")
+
+	//сам сохранил и вышел
+	ok("догрузился",r.server(id).send(ctx,"грузись"))
+	wait("новый контейнер",servers.Running)
+	ok("стоп",errors.Join(r.Stop(ctx,id),r.Stop(ctx,id)))
+	hear(r,"услышал stop")
+	wait("вышел сам",servers.Stopped)
+
+	//завис 
+	//докер убил, но просили мы
+	ok("снова",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id),r.server(id).send(ctx,"грузись")))
+	wait("работает",servers.Running)
+	ok("завис",r.Send(ctx,id,"зависни"))
+	ok("стоп зависшему",r.Stop(ctx,id))
+	state("выключается",servers.Stopping)
+	wait("убит по просьбе",servers.Stopped)
+
+	//вышел с кодом 0, но Done не сказал
+	ok("сломанный",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id),r.server(id).send(ctx,"сломайся")))
+	wait("не поднялся",servers.Crashed)
+	ok("последний",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id)))
 
 	if err := r.Delete(ctx,id); err == nil{t.Error("снес работающий")}
 	ok("убийство",c.ask(ctx,"POST",container(id)+"/kill",nil,nil))

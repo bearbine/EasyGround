@@ -43,6 +43,9 @@ const(
 
 const(
 	pullTime = 30*time.Minute //скок даю на образ
+	startTime = 10*time.Minute
+	patience = 2*time.Minute
+	
 	codeAsked = 143 //вышел потому что докер попросил
 )
 
@@ -54,6 +57,7 @@ type Runner struct{
 	image string //образ в java
 	pulling sync.Map //какие образы щас качаю
 	servers sync.Map
+	patience time.Duration //скок жду пока выключится
 	logger *slog.Logger
 	command func(servers.Spec) []string//че запустить внутри
 }
@@ -70,8 +74,16 @@ func known(err error) error{
 	return err
 }
 
+//выкл
+func down(state servers.State) bool{return state == servers.Stopped || state == servers.Crashed}
+
 //врубаю
 func (r *Runner) Start(ctx context.Context,id string) error{
+	state,err := r.State(ctx,id)
+	if err != nil{return err}
+	if !down(state){return nil}
+
+	r.server(id).forget()
 	if _,err := r.connect(ctx,id); err != nil{return err}
 
 	return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))
@@ -91,7 +103,7 @@ func New(socket string, uid int, folder,image string,logger *slog.Logger)(*Runne
 	folders,err := os.OpenRoot(folder)
 	if err != nil{return nil,err}
 
-	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java,logger:logger},nil
+	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java,patience:patience,logger:logger},nil
 }
 
 //бокс для серва
@@ -124,18 +136,13 @@ func (r *Runner) box(id string,port int,spec servers.Spec) map[string]any{
 //стейт серва
 //че с ним щас
 func (r *Runner) State(ctx context.Context, id string)(servers.State,error){
-	var seen struct{State struct{Status string;ExitCode int}}
-	if err := known(r.docker.ask(ctx,"GET",container(id)+"/json",nil,&seen));
-	err != nil{return "",err}
+	var seen struct{State struct{Status string;ExitCode int;StartedAt time.Time}}
+	if err := known(r.docker.ask(ctx,"GET",container(id)+"/json",nil,&seen));err != nil{return "",err}
+	if seen.State.Status == "created"{return servers.Stopped,nil}
+	up := seen.State.Status == "running"
+	if up{if _,err := r.connect(ctx,id); err != nil {return "",err}}
 
-	switch{
-	case seen.State.Status == "running":
-		return servers.Running,nil
-	case seen.State.ExitCode == 0 || seen.State.ExitCode == codeAsked:
-		return servers.Stopped,nil
-	}
-
-	return servers.Crashed,nil
+	return r.server(id).state(up,seen.State.ExitCode,time.Since(seen.State.StartedAt)),nil
 }
 
 //готовлю контейнер
@@ -143,8 +150,7 @@ func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec
 	if err := spec.Validate(); err != nil{return err}
 	state,err := r.State(ctx,id)
 	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
-	if state == servers.Running{return nil}
-	r.server(id).hang(nil)
+	if err == nil && !down(state){return nil}
 
 	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
 	if err := r.folders.MkdirAll(id,0o755); err != nil{return err}
@@ -235,4 +241,33 @@ func (r *Runner) pull(ctx context.Context,image string){
 	r.logger.Info("качаю образ","image",image)
 	if err := r.docker.pull(ctx,image); err != nil{r.logger.Error("образ не скачался","image",image,"error",err);return}
 	r.logger.Info("образ скачан","image",image)
+}
+
+//вырубайся
+//не вырубился = докер убьет
+func (r *Runner) shutdown(ctx context.Context,id string){
+	polite,cancel := context.WithTimeout(ctx,r.patience)
+	defer cancel()
+	err := r.server(id).send(polite,"stop")
+	if err == nil{err = r.docker.ask(polite,"POST",container(id)+"/wait",nil,nil)}
+	if err == nil{return}
+
+	r.logger.Warn("майн не вышел сам","server",id,"error",err)
+	err = r.docker.ask(ctx,"POST",fmt.Sprintf("%s/stop?t=%.0f",container(id),r.patience.Seconds()),nil,nil)
+	if err != nil{r.logger.Error("сервер не остановился","server",id,"error",err)}
+}
+
+//вырубаю
+func (r *Runner) Stop(ctx context.Context,id string) error{
+	state,err := r.State(ctx,id)
+	if err != nil{return err}
+	if down(state) || state == servers.Stopping{return nil}
+
+	s := r.server(id)
+	s.mu.Lock()
+	s.stopping = true
+	s.mu.Unlock()
+	go r.shutdown(context.WithoutCancel(ctx),id)
+
+	return nil
 }

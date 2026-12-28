@@ -6,6 +6,8 @@ import(
 	"encoding/binary"
 	"io"
 	"sync"
+	"time"
+	"regexp"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"	
@@ -22,7 +24,10 @@ type server struct{
 	console *console.Console
 	mu sync.Mutex
 	wire io.ReadWriteCloser //провод к майну
+
 	heard bool //ужеслушал
+	ready bool
+	stopping bool
 }
 
 //докер режет вывод на куски
@@ -31,6 +36,8 @@ type pieces struct{
 	from io.Reader
 	left int64 //скок осталось от куска
 }
+
+var done = regexp.MustCompile(`Done \([0-9.,]+s\)`)
 
 //==========================================================
 
@@ -71,6 +78,7 @@ func (s *server) listen(wire io.ReadWriteCloser){
 		text,_,err := rows.ReadLine()
 		if err != nil {return}
 		s.console.Write(string(text))
+		if done.Match(text){s.mu.Lock(); s.ready = true; s.mu.Unlock()}
 	}
 }
 
@@ -92,12 +100,9 @@ func (r *Runner) connect(ctx context.Context,id string)(*server,error){
 
 //смотреть консоль
 func (r *Runner) Console(ctx context.Context,id string,after int64)(<-chan console.Line,error){
-	state,err := r.State(ctx,id)
-	if err != nil{return nil,err}
-	s := r.server(id)
-	if state == servers.Running{if s,err = r.connect(ctx,id); err != nil{return nil,err}}
+	if _,err := r.State(ctx,id); err != nil{return nil,err}
 
-	return s.console.Watch(ctx,after),nil
+	return r.server(id).console.Watch(ctx,after),nil
 }
 
 //отправка
@@ -120,8 +125,36 @@ func (r *Runner) Send(ctx context.Context,id,command string) error{
 	state,err := r.State(ctx,id)
 	if err != nil{return err}
 	if state != servers.Running{return servers.ErrNotRunning}
-	s,err := r.connect(ctx,id)
-	if err != nil{return err}
 
-	return s.send(ctx,command)
+	return r.server(id).send(ctx,command)
+}
+
+///новый запуск = все забываю
+func (s *server) forget(){
+	s.hang(nil)
+	
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.ready,s.stopping = false,false
+}
+
+func (s *server) state(up bool,code int,age time.Duration) servers.State{
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	switch{
+		case up && s.stopping:
+		return servers.Stopping
+		case up && (s.ready || age > startTime):
+		return servers.Running
+		case up:
+		return servers.Starting
+		case s.stopping:
+		return servers.Stopped
+		case (code == 0 || code == codeAsked) && (s.ready || !s.heard):
+		return servers.Stopped
+	}
+
+	return servers.Crashed
 }
