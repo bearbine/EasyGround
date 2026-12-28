@@ -24,6 +24,8 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/connection"
+	"github.com/bearbine/EasyGround/src/backend/internal/agent/link"
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
 )
 
@@ -72,6 +74,19 @@ func createPanelUser(t *testing.T,adminPool *pgxpool.Pool){
 			}
 		}
 	})
+}
+
+//раннер и линк
+func startAgent(t *testing.T,agentAddr,hostID string){
+	t.Helper()
+	logger := slog.New(slog.DiscardHandler)
+	path := filepath.Join(t.TempDir(),"link")
+	runners,err := socket.Listen(path,os.Getuid(),logger)
+	if err != nil{t.Fatalf("сокет линка: %v",err)}
+	go func(){_ = link.Run(t.Context(),runners,agentAddr,logger)}()
+
+	toLink := &http.Transport{DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){return socket.Dial(ctx,path,os.Getuid())}}
+	go connection.New("link",hostID,fake.New(),toLink,logger).Run(t.Context())
 }
 
 //свободный порт
@@ -207,7 +222,7 @@ func TestPanel(t *testing.T){
 	send("создание пк","POST","/api/hosts",admin,`{"name":"pc panel-newcomer"}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор пк: %v",err)}
 	hostID := made.ID
-	go connection.New(agentAddr,hostID,fake.New(),&http.Transport{},slog.New(slog.DiscardHandler)).Run(t.Context())
+	startAgent(t,agentAddr,hostID)
 	send("создание сервера","POST","/api/servers",admin,`{"name":"survival","owner_id":"`+strings.TrimPrefix(path,"/api/users/")+`","host_id":"`+hostID+`","jar":"paper.jar","java":21,"memory":4,"cores":2}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
 	send("сервер по ID","GET","/api/servers/"+made.ID,admin,"",200)
