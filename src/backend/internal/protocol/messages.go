@@ -31,7 +31,7 @@ const(
 	Console Do = "console" //смотреть консоль
 )
 
-const Version = 1//договор
+const Version = 2//договор
 //рукопожатие
 type Handshake struct{
 	Version int `json:"version"`
@@ -45,6 +45,7 @@ type Command struct{
 	Do Do `json:"do"`// че делать
 	Server string `json:"server"`//ид серва
 	Spec *servers.Spec `json:"spec,omitzero"` //ток для create
+	Port int `json:"port,omitzero"` ///ток для create
 	Text string `json:"text,omitzero"` //ток для send
 	After int64 `json:"after,omitzero"` //ток для console
 }
@@ -98,10 +99,11 @@ func (h Handshake) Check() error{
 //агент чекает команду
 func (c Command) Check() error{
 	if !number.MatchString(c.ID) || !serverID.MatchString(c.Server) || c.Until.IsZero(){return fmt.Errorf("%w: номер, сервер или срок",ErrBadMessage)}
-	if (c.Spec != nil) != (c.Do == Create) || (c.Text != "") != (c.Do == Send) || c.After < 0 || c.After > 0 && c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
+	if (c.Spec != nil) != (c.Do == Create) || (c.Port != 0) != (c.Do == Create) || (c.Text != "") != (c.Do == Send) || c.After < 0 || c.After > 0 && c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
 
 	switch c.Do{
 		case Create://настройки чекаю второй раз
+			if c.Port < servers.MinPort || c.Port > servers.MaxPort {return fmt.Errorf("%w: порт %d",ErrBadMessage,c.Port)}
 		return c.Spec.Validate()
 		case Send://текст тоже
 			_,err := servers.CheckCommand(c.Text)

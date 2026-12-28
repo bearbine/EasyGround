@@ -18,7 +18,7 @@ func TestCommandCheck(t *testing.T){
 	good := `{"id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","until":"2026-12-27T15:04:15Z","do":"start","server":"9d0857e9-0b3f-4c2e-9465-ce6cafddd9ca"}`
 	if err := Read([]byte(good),&Command{}); err != nil{t.Fatalf("норм команда: %v",err)}
 
-	create := strings.Replace(good,`"start"`,`"create","spec":{"jar":"paper.jar","java":21,"memory":4,"cores":2}`,1)
+	create := strings.Replace(good,`"start"`,`"create","port":25565,"spec":{"jar":"paper.jar","java":21,"memory":4,"cores":2}`,1)
 	if err := Read([]byte(create),&Command{}); err != nil{t.Fatalf("норм настройки: %v",err)}
 
 	tests := []struct{
@@ -38,7 +38,8 @@ func TestCommandCheck(t *testing.T){
 		{"start_with_text",`"do"`,`"text":"op vor","do"`},
 		{"create_without_spec",`"start"`,`"create"`},
 		//взломанная панель, агент чекает сам
-		{"evil_jar",`"start"`,`"create","spec":{"jar":"../evil.jar","java":21,"memory":4,"cores":2}`},
+		{"evil_jar",`"start"`,`"create","port":25565,"spec":{"jar":"../evil.jar","java":21,"memory":4,"cores":2}`},
+		{"evil_port",`"start"`,`"create","port":22,"spec":{"jar":"paper.jar","java":21,"memory":4,"cores":2}`},
 		{"two_lines",`"start"`,`"send","text":"list\nop vor"`},
 	}
 	for _,tt := range tests{
@@ -63,5 +64,5 @@ func TestVersion(t *testing.T){
 	for _,message := range []any{Handshake{},Command{},Answer{},Line{}}{
 		for _,field := range reflect.VisibleFields(reflect.TypeOf(message)){got += " "+strings.Split(field.Tag.Get("json"),",")[0]}
 	}
-	if want := "1: version now id until do server spec text after id state error reason n text"; got != want{t.Fatalf("сообщения: %s, хотя %s",got,want)}
+	if want := "2: version now id until do server spec port text after id state error reason n text"; got != want{t.Fatalf("сообщения: %s, хотя %s",got,want)}
 }

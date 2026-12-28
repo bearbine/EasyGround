@@ -9,6 +9,7 @@ import(
 	"strings"
 	"testing"
 	"time"
+	"strconv"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
@@ -46,9 +47,9 @@ func TestDoor(t *testing.T){
 
 
 	ask("старый агент",400,"GET","/agent/1/commands","0","")
-	ask("незнакомый пк",404,"GET","/agent/2/commands","1","")
+	ask("незнакомый пк",404,"GET","/agent/2/commands",strconv.Itoa(protocol.Version),"")
 
-	rows := bufio.NewScanner(ask("свой пк",200,"GET","/agent/1/commands","1","").Body)
+	rows := bufio.NewScanner(ask("свой пк",200,"GET","/agent/1/commands",strconv.Itoa(protocol.Version),"").Body)
 	var handshake protocol.Handshake
 	rows.Scan()
 	if err := protocol.Read(rows.Bytes(),&handshake); err != nil{t.Fatal(err)}

@@ -58,7 +58,7 @@ func (stuckRunner) State(ctx context.Context,id string)(servers.State,error){
 
 //запуск вотчера
 func startWatcher(t *testing.T,runner *fake.Runner)(w *Watcher,store *fakeStore,check func(step string,want servers.State)){
-	store = &fakeStore{list:[]servers.Server{{ID:"1",HostID:"pc",Wanted:servers.WantRunning,Spec:testSpec}}}
+	store = &fakeStore{list:[]servers.Server{{ID:"1",HostID:"pc",Port:25565,Wanted:servers.WantRunning,Spec:testSpec}}}
 	w = New(store,func(string) servers.Runner{return runner},slog.New(slog.DiscardHandler))
 	go w.Run(t.Context())
 
@@ -92,7 +92,7 @@ func TestWatcherButtons(t *testing.T){
 		check("restart",servers.Running)
 		var last string
 		for len(lines) > 0{last += (<-lines).Text+"\n"}
-		if want := "сервер теперь stopped\nзапускаю paper.jar, java 21, 8 гб, ядер 2\nсервер теперь running\n"; !strings.HasSuffix(last,want){t.Fatalf("restart: %s, хотя в конце %s",last,want)}
+		if want := "сервер теперь stopped\nзапускаю paper.jar, java 21, 8 гб, ядер 2, порт 25565\nсервер теперь running\n"; !strings.HasSuffix(last,want){t.Fatalf("restart: %s, хотя в конце %s",last,want)}
 
 		store.press(servers.WantStopped)
 		time.Sleep(time.Minute)

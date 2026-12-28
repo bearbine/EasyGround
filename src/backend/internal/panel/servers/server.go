@@ -5,6 +5,12 @@ import(
 	"time"
 )
 
+//порты для игроков
+const(
+	MinPort = 25565
+	MaxPort = 25664
+)
+
 //сервер в базе
 type Server struct{
 	ID string //UUID

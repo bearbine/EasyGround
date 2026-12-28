@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"time"
+	"fmt"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"
@@ -21,6 +22,7 @@ type server struct{
 	next servers.State //каким будет
 	at time.Time //когда будет
 	spec servers.Spec //спек
+	port int //порт
 	console *console.Console
 }
 
@@ -40,11 +42,11 @@ type Runner struct{
 func New() *Runner{return &Runner{servers:make(map[string]*server)}}
 
 //создаю
-func (r *Runner) Create(ctx context.Context,id string, spec servers.Spec) error{
+func (r *Runner) Create(ctx context.Context,id string, port int, spec servers.Spec) error{
 	return r.command(func() error{
 		if err := spec.Validate(); err != nil{return err}
 		if r.servers[id] == nil{r.servers[id] = &server{state:servers.Stopped,console:console.New()}}
-		r.servers[id].spec = spec
+		r.servers[id].spec,r.servers[id].port = spec,port
 		return nil
 	})
 }
@@ -55,7 +57,7 @@ func (r *Runner) Start(ctx context.Context,id string) error{
 		s,err := r.find(id)
 		if err != nil{return err}
 		if s.state == servers.Starting || s.state == servers.Running{return nil}
-		s.console.Write("запускаю "+s.spec.Text())
+		s.console.Write(fmt.Sprintf("запускаю %s, порт %d",s.spec.Text(),s.port))
 		s.move(servers.Starting,servers.Running,StartTime)
 
 		return nil

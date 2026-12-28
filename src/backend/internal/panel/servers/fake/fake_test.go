@@ -33,20 +33,20 @@ func TestRunner(t *testing.T){
 
 		if err := r.Start(ctx,"1");
 		!errors.Is(err,servers.ErrNotFound){t.Fatalf("запуск несозданного: %v, хотя ErrNotFound",err)}
-		if err := r.Create(ctx,"1",servers.Spec{Jar:"../evil.jar"}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("кривые настройки: %v, хотя ErrInvalidSpec",err)}
+		if err := r.Create(ctx,"1",25565,servers.Spec{Jar:"../evil.jar"}); !errors.Is(err,servers.ErrInvalidSpec){t.Fatalf("кривые настройки: %v, хотя ErrInvalidSpec",err)}
 
-		ok("создание",r.Create(ctx,"1",spec))
+		ok("создание",r.Create(ctx,"1",25565,spec))
 		state("создан",servers.Stopped)
 		ok("запуск",r.Start(ctx,"1"))
 		state("сразу после запуска",servers.Starting)
 		time.Sleep(StartTime)
 		state("запустился",servers.Running)
-		ok("повтор создания",r.Create(ctx,"1",spec))
+		ok("повтор создания",r.Create(ctx,"1",25565,spec))
 		ok("повтор запуска",r.Start(ctx,"1"))
 		state("повторы ничего не сломали",servers.Running)
 		lines,err := r.Console(ctx,"1",0)
 		ok("консоль",err)
-		if line := <-lines; line.Text != "запускаю paper.jar, java 21, 4 гб, ядер 2"{t.Fatalf("настройки: %q",line.Text)}
+		if line := <-lines; line.Text != "запускаю paper.jar, java 21, 4 гб, ядер 2, порт 25565"{t.Fatalf("настройки: %q",line.Text)}
 		if line := <-lines; line.Text != "сервер теперь running"{t.Fatalf("консоль: %q",line.Text)}
 		ok("команда",r.Send(ctx,"1","op vova"))
 		if line := <-lines; line.Text != "> op vova"{t.Fatalf("после команды: %q",line.Text)}

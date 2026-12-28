@@ -168,7 +168,7 @@ func (w *Watcher) fix(ctx context.Context, runner servers.Runner,s servers.Serve
 	state,err := runner.State(ctx,s.ID)
 	if errors.Is(err,servers.ErrNotFound){
 		if s.Wanted == servers.WantDeleted{return w.forget(ctx,s.ID)}
-		state,err = servers.Stopped,runner.Create(ctx,s.ID,s.Spec)
+		state,err = servers.Stopped,runner.Create(ctx,s.ID,s.Port,s.Spec)
 	}
 	if err != nil{return err}
 
@@ -192,7 +192,7 @@ func (w *Watcher) fix(ctx context.Context, runner servers.Runner,s servers.Serve
 	switch{
 		case s.Wanted == servers.WantRunning && down:
 			gaveUp = !w.mayRaise(s.ID)
-			if !gaveUp{err = runner.Create(ctx,s.ID,s.Spec)}
+			if !gaveUp{err = runner.Create(ctx,s.ID,s.Port,s.Spec)}
 			if !gaveUp && err == nil{err = runner.Start(ctx,s.ID)}
 		case s.Wanted != servers.WantRunning && up:
 			err = runner.Stop(ctx,s.ID)

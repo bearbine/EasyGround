@@ -54,7 +54,7 @@ func (l *Link) execute(ctx context.Context,c protocol.Command){
 	var err error
 	switch c.Do{
 	case protocol.Create:
-		err = l.runner.Create(work,c.Server,*c.Spec)
+		err = l.runner.Create(work,c.Server,c.Port,*c.Spec)
 	case protocol.Start:
 		err = l.runner.Start(work,c.Server)
 	case protocol.Stop:

@@ -24,8 +24,8 @@ func (h *Hub) Runner(hostID string) servers.Runner{return Runner{h,hostID}}
 //==========================================
 
 //подготовить серв или обновить настройки
-func (r Runner) Create(ctx context.Context,id string,spec servers.Spec) error{
-	_,err := r.do(ctx,protocol.Command{Do:protocol.Create,Server:id,Spec:&spec})
+func (r Runner) Create(ctx context.Context,id string,port int,spec servers.Spec) error{
+	_,err := r.do(ctx,protocol.Command{Do:protocol.Create,Server:id,Port:port,Spec:&spec})
 	return err
 }
 

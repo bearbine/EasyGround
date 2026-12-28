@@ -104,7 +104,7 @@ func TestLink(t *testing.T){
 		}),fake.New())
 		runner := hub.Runner("1")
 
-		errCreate := runner.Create(t.Context(),serverID,servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2})
+		errCreate := runner.Create(t.Context(),serverID,25565,servers.Spec{Jar:"paper.jar",Java:21,Memory:4,Cores:2})
 		errStart := runner.Start(t.Context(),serverID)
 		time.Sleep(time.Hour)
 		state,errState := runner.State(t.Context(),serverID)

@@ -30,7 +30,7 @@ var ErrNotRunning = errors.New("сервер не работает")
 //раннер серверов
 //пока что фейк
 type Runner interface{
-	Create(ctx context.Context,id string,spec Spec) error //готовит сервер без запуска и обновляет настройки
+	Create(ctx context.Context,id string,port int,spec Spec) error //готовит сервер без запуска и обновляет настройки
 	Start(ctx context.Context,id string) error //врубает серв
 	Stop(ctx context.Context,id string) error //вырубает серв
 	Delete(ctx context.Context,id string) error //снос
