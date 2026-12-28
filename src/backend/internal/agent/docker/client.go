@@ -10,6 +10,8 @@ import(
 	"net/http"
 	"strings"
 	json "encoding/json/v2"
+	"encoding/json/jsontext"
+	"net/url"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"	
 )
@@ -57,4 +59,25 @@ func (c *client) send(ctx context.Context, method,path string, body io.Reader,an
 	if answer == nil{return nil}
 
 	return json.Unmarshal(text,answer)
+}
+
+//качаю образ
+func (c *client) pull(ctx context.Context,image string) error{
+	r,err := http.NewRequestWithContext(ctx,"POST",api+"/images/create?fromImage="+url.QueryEscape(image),nil)
+	if err != nil{return err}
+	response,err := c.http.Do(r)
+	if err != nil{return err}
+	defer func(){_ = response.Body.Close()}()
+
+	rows := jsontext.NewDecoder(response.Body)
+	for{
+		var row struct{
+			Error string `json:"error"`
+			Message string `json:"message"`
+		}
+		err := json.UnmarshalDecode(rows,&row)
+		if errors.Is(err,io.EOF){return nil}//докачал
+		if err != nil{return err}
+		if trouble := row.Error+row.Message; trouble != ""{return errors.New(trouble)}
+	}
 }

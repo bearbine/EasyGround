@@ -1,15 +1,16 @@
 package docker
 
-import(
+import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
 
 //скрипт вместо майна
@@ -23,7 +24,7 @@ echo 1 >> world; exec sleep 60`
 //сервер в настоящем докере
 func TestRunner(t *testing.T){
 	c,ctx,folder := openDocker(t),t.Context(),t.TempDir()
-	r,err := New("",0,folder,"eclipse-temurin:{java}-jre")
+	r,err := New("",0,folder,"eclipse-temurin:{java}-jre",slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("раннер: %v",err)}
 	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c",spy}}
 

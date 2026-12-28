@@ -1,17 +1,19 @@
 package docker
 
-import(
+import (
 	"archive/tar"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 	"strings"
-	"io/fs"
+	"time"
+	"sync"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
@@ -40,6 +42,7 @@ const(
 )	
 
 const(
+	pullTime = 30*time.Minute //скок даю на образ
 	codeAsked = 143 //вышел потому что докер попросил
 )
 
@@ -49,6 +52,8 @@ type Runner struct{
 	docker *client
 	folders *os.Root //папка со всеми сервами
 	image string //образ в java
+	pulling sync.Map //какие образы щас качаю
+	logger *slog.Logger
 	command func(servers.Spec) []string//че запустить внутри
 }
 
@@ -76,12 +81,12 @@ func (r *Runner) mounts(folder string) []any{return []any{map[string]any{"Type":
 //======================================================================
 
 //новый раннер
-func New(socket string, uid int, folder,image string)(*Runner,error){
+func New(socket string, uid int, folder,image string,logger *slog.Logger)(*Runner,error){
 	if err := os.MkdirAll(folder,0o700); err != nil{return nil,err}
 	folders,err := os.OpenRoot(folder)
 	if err != nil{return nil,err}
 
-	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java},nil
+	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java,logger:logger},nil
 }
 
 //бокс для серва
@@ -137,7 +142,7 @@ func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec
 
 	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
 	if err := r.folders.MkdirAll(id,0o755); err != nil{return err}
-	if err := r.docker.ask(ctx,"POST","/containers/create?name="+prefix+id,r.box(id,port,spec),nil); err != nil{return err}
+	if err := r.make(ctx,id,r.box(id,port,spec)); err != nil{return err}
 
 	return r.giveFolder(ctx,id)
 }
@@ -192,11 +197,34 @@ func (r *Runner) wipe(ctx context.Context,folder string) error{
 		},
 	}
 	if err := r.docker.ask(ctx,"DELETE",container(sweeper)+"?force=1",nil,nil); err != nil && !errors.Is(err,errMissing){return err}
-	if err := r.docker.ask(ctx,"POST","/containers/create?name="+prefix+sweeper,box,nil); err != nil{return err}
+	if err := r.make(ctx,sweeper,box); err != nil{return err}
 	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/start",nil,nil); err != nil{return err}
 	var end struct{StatusCode int}
 	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/wait",nil,&end); err != nil{return err}
 	if end.StatusCode != 0{return fmt.Errorf("уборка %s: код %d",folder,end.StatusCode)}
 
 	return errors.Join(r.folders.RemoveAll(folder),r.docker.ask(ctx,"DELETE",container(sweeper),nil,nil))
+}
+
+//делаю контейнер
+//если образа нету то сам скачаю
+func (r *Runner) make(ctx context.Context,id string,box map[string]any) error{
+	err := r.docker.ask(ctx,"POST","/containers/create?name="+prefix+id,box,nil)
+	if !errors.Is(err,errMissing){return err}
+
+	image := box["Image"].(string)
+	if _,busy := r.pulling.LoadOrStore(image,true); !busy{go r.pull(context.WithoutCancel(ctx),image)}
+
+	return fmt.Errorf("образ %s еще качается",image)
+}
+
+//качаю образ, это долго
+func (r *Runner) pull(ctx context.Context,image string){
+	defer r.pulling.Delete(image)
+	ctx,cancel := context.WithTimeout(ctx,pullTime)
+	defer cancel()
+
+	r.logger.Info("качаю образ","image",image)
+	if err := r.docker.pull(ctx,image); err != nil{r.logger.Error("образ не скачался","image",image,"error",err);return}
+	r.logger.Info("образ скачан","image",image)
 }
