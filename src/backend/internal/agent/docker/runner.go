@@ -1,0 +1,202 @@
+package docker
+
+import(
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"time"
+	"strings"
+	"io/fs"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+)
+
+const(
+	player = 1000 //юзер внутри конта
+	gameTCP = "25565/tcp" //порт майна внутри
+
+	prefix = "easyground-" //префикс до имени
+
+	trash = "trash" //корзинка
+	keepTrash = 7*24*time.Hour //скок могу лежать в корзине
+
+	sweeper = "sweeper" //уборщик
+	sweeperJava = 21 //образ для уборщика
+
+	dataDir = "/data" //папка сервера внутри
+	workDir = dataDir+"/server" //тут майн живет
+
+	maxProcesses = 512 //скок процессов можно
+	tmpRules = "rw,exec,nosuid,nodev,size=128m" //временная папка
+
+	onlyHere = "127.0.0.1" //пока только этот пк
+	javaMemory = "-XX:MaxRAMPercentage=70" //скок памяти отдаю джаве
+	logSize = "10m" //больше лог не растет
+)	
+
+const(
+	codeAsked = 143 //вышел потому что докер попросил
+)
+
+
+//раннер через докер
+type Runner struct{
+	docker *client
+	folders *os.Root //папка со всеми сервами
+	image string //образ в java
+	command func(servers.Spec) []string//че запустить внутри
+}
+
+//как запустить майн
+func java(spec servers.Spec ) []string{return []string{"java",javaMemory,"-jar",spec.Jar,"nogui"}}
+
+//где конт в докере
+func container(id string) string{return "/containers/"+prefix+id}
+
+//нет конта нет серва
+func known(err error) error{
+	if errors.Is(err,errMissing){return fmt.Errorf("%w: %w",servers.ErrNotFound,err)}
+	return err
+}
+
+//врубаю
+func (r *Runner) Start(ctx context.Context,id string) error{return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))}
+
+//образ с нужной джавой
+func (r *Runner) javaImage(java int) string{return strings.ReplaceAll(r.image,"{java}",strconv.Itoa(java))}
+
+//какую папку видно внутри
+func (r *Runner) mounts(folder string) []any{return []any{map[string]any{"Type":"bind","Source":filepath.Join(r.folders.Name(),folder),"Target":dataDir}}}
+
+//======================================================================
+
+//новый раннер
+func New(socket string, uid int, folder,image string)(*Runner,error){
+	if err := os.MkdirAll(folder,0o700); err != nil{return nil,err}
+	folders,err := os.OpenRoot(folder)
+	if err != nil{return nil,err}
+
+	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java},nil
+}
+
+//бокс для серва
+func (r *Runner) box(id string,port int,spec servers.Spec) map[string]any{
+	memory := int64(spec.Memory)<<30
+
+	return map[string]any{
+		"Image":r.javaImage(spec.Java),
+		"Entrypoint":r.command(spec),
+		"User":fmt.Sprintf("%d:%d",player,player),//не рут
+		"WorkingDir":workDir,
+		"OpenStdin":true,//сюда пойдут команды
+		"ExposedPorts":map[string]any{gameTCP:struct{}{}},
+		"HostConfig":map[string]any{
+			"Memory":memory,
+			"MemorySwap":memory,//без подкачки
+			"NanoCpus":int64(spec.Cores)*1e9,
+			"PidsLimit":maxProcesses,
+			"CapDrop":[]string{"ALL"},
+			"SecurityOpt":[]string{"no-new-privileges"},
+			"ReadonlyRootfs":true,//писать ток в свою папку
+			"Tmpfs":map[string]string{"/tmp":tmpRules},
+			"Mounts": r.mounts(id),
+			"PortBindings":map[string]any{gameTCP:[]any{map[string]string{"HostIp":onlyHere,"HostPort":strconv.Itoa(port)}}},
+			"LogConfig":map[string]any{"Type":"json-file","Config":map[string]string{"max-size":logSize,"max-file":"2"}},
+		},
+	}
+}
+
+//стейт серва
+//че с ним щас
+func (r *Runner) State(ctx context.Context, id string)(servers.State,error){
+	var seen struct{State struct{Status string;ExitCode int}}
+	if err := known(r.docker.ask(ctx,"GET",container(id)+"/json",nil,&seen));
+	err != nil{return "",err}
+
+	switch{
+	case seen.State.Status == "running":
+		return servers.Running,nil
+	case seen.State.ExitCode == 0 || seen.State.ExitCode == codeAsked:
+		return servers.Stopped,nil
+	}
+
+	return servers.Crashed,nil
+}
+
+//готовлю контейнер
+func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec) error{
+	if err := spec.Validate(); err != nil{return err}
+	state,err := r.State(ctx,id)
+	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
+	if state == servers.Running{return nil}
+
+	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	if err := r.folders.MkdirAll(id,0o755); err != nil{return err}
+	if err := r.docker.ask(ctx,"POST","/containers/create?name="+prefix+id,r.box(id,port,spec),nil); err != nil{return err}
+
+	return r.giveFolder(ctx,id)
+}
+
+//папку отдаю майну
+func (r *Runner) giveFolder(ctx context.Context,id string) error{
+	var archive bytes.Buffer
+	w := tar.NewWriter(&archive)
+	err := w.WriteHeader(&tar.Header{Name:filepath.Base(workDir)+"/",Typeflag:tar.TypeDir,Mode:0o755,Uid:player,Gid:player})
+	if err := errors.Join(err,w.Close()); err != nil{return err}
+
+	return r.docker.send(ctx,"PUT",container(id)+"/archive?path="+dataDir,&archive,nil)
+}
+
+//удаление
+//конт сразу, а папка в корзину
+func (r *Runner) Delete(ctx context.Context,id string) error{
+	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	if err := r.folders.MkdirAll(trash,0o755); err != nil{return err}
+	err := r.folders.Rename(id,filepath.Join(trash,time.Now().Format(time.DateOnly)+"_"+id))
+	if errors.Is(err,os.ErrNotExist){return nil}//если уже 
+
+	return err
+}
+
+//чищу корзинку
+func (r *Runner) emptyTrash(ctx context.Context) error{
+	list,err := fs.ReadDir(r.folders.FS(),trash)
+	if errors.Is(err,os.ErrNotExist){return nil}
+	if err != nil{return err}
+
+	for _,folder := range list{
+		day,_,_ := strings.Cut(folder.Name(),"_")
+		thrown,err := time.Parse(time.DateOnly,day)
+		if err != nil || time.Since(thrown) < keepTrash{continue}
+		if err := r.wipe(ctx,filepath.Join(trash,folder.Name())); err != nil{return err}
+	}
+	return nil
+}
+
+//вайпаю папку
+func (r *Runner) wipe(ctx context.Context,folder string) error{
+	box := map[string]any{
+		"Image":r.javaImage(sweeperJava),
+		"Entrypoint":[]string{"find",workDir,"-mindepth","1","-delete"},
+		"User":fmt.Sprintf("%d:%d",player,player),
+		"HostConfig":map[string]any{
+			"NetworkMode":"none",
+			"CapDrop":[]string{"ALL"},
+			"ReadonlyRootfs":true,
+			"Mounts":r.mounts(folder),
+		},
+	}
+	if err := r.docker.ask(ctx,"DELETE",container(sweeper)+"?force=1",nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	if err := r.docker.ask(ctx,"POST","/containers/create?name="+prefix+sweeper,box,nil); err != nil{return err}
+	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/start",nil,nil); err != nil{return err}
+	var end struct{StatusCode int}
+	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/wait",nil,&end); err != nil{return err}
+	if end.StatusCode != 0{return fmt.Errorf("уборка %s: код %d",folder,end.StatusCode)}
+
+	return errors.Join(r.folders.RemoveAll(folder),r.docker.ask(ctx,"DELETE",container(sweeper),nil,nil))
+}

@@ -38,7 +38,12 @@ func (c *client) ask(ctx context.Context, method, path string, question, answer 
 	var body bytes.Buffer
 	if question != nil {if err := json.MarshalWrite(&body,question); err != nil{return err}}
 
-	r,err := http.NewRequestWithContext(ctx,method,api+path,&body)
+	return c.send(ctx,method,path,&body,answer)
+}
+
+//шлю и читаю ответ
+func (c *client) send(ctx context.Context, method,path string, body io.Reader,answer any) error{
+	r,err := http.NewRequestWithContext(ctx,method,api+path,body)
 	if err != nil{return err}
 	r.Header.Set("Content-Type","application/json")
 	response,err := c.http.Do(r)

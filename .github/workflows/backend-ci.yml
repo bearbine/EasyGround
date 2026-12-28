@@ -86,6 +86,9 @@ jobs:
       - name: Vulnerability check
         run: govulncheck ./...
 
+      - name: Java image
+        run: docker pull eclipse-temurin:21-jre
+        
       - name: Tests
         run: go test -race -p 1 -v ./...
 
