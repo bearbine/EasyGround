@@ -26,6 +26,14 @@ var errMissing = errors.New("в докере такого нет")
 //докер через сокет
 type client struct{http *http.Client}
 
+//докер отказал
+func refused(status int,text []byte) error{
+	why := strings.TrimSpace(string(text))
+	if status == http.StatusNotFound{return fmt.Errorf("%w: %s",errMissing,why)}
+
+	return fmt.Errorf("докер отказал: %s",why)
+}
+
 //==============================================
 
 //новый клиент
@@ -54,8 +62,7 @@ func (c *client) send(ctx context.Context, method,path string, body io.Reader,an
 
 	text,err := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
 	if err != nil{return err}
-	if response.StatusCode == http.StatusNotFound{return fmt.Errorf("%w: %s",errMissing,strings.TrimSpace(string(text)))}
-	if response.StatusCode >= http.StatusBadRequest{return fmt.Errorf("докер отказал: %s", strings.TrimSpace(string(text)))}
+	if response.StatusCode >= http.StatusBadRequest{return refused(response.StatusCode,text)}
 	if answer == nil{return nil}
 
 	return json.Unmarshal(text,answer)
@@ -80,4 +87,21 @@ func (c *client) pull(ctx context.Context,image string) error{
 		if err != nil{return err}
 		if trouble := row.Error+row.Message; trouble != ""{return errors.New(trouble)}
 	}
+}
+
+//провод в обе стороны
+func (c *client) attach(ctx context.Context, path string, old bool)(io.ReadWriteCloser,error){
+	r,err := http.NewRequestWithContext(ctx,"POST",fmt.Sprintf("%s%s/attach?stream=1&stdin=1&stdout=1&stderr=1&logs=%t",api,path,old),nil)
+	if err != nil{return nil,err}
+	r.Header.Set("Connection","Upgrade")
+	r.Header.Set("Upgrade","tcp")
+	response,err := c.http.Do(r)
+	if err != nil{return nil,err}
+	if wire,ok := response.Body.(io.ReadWriteCloser); ok && response.StatusCode == http.StatusSwitchingProtocols{return wire,nil}
+
+	defer func(){ _ = response.Body.Close()}()
+	text,err := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
+	if err != nil{return nil,err}
+
+	return nil,refused(response.StatusCode,text)
 }

@@ -19,7 +19,8 @@ const spy = `{ id -u; cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.m
 grep -E 'CapBnd|NoNewPrivs|Seccomp:' /proc/self/status | tr -d '\t'
 touch /var/tmp/evil 2>/dev/null || echo диск закрыт
 touch /data/evil 2>/dev/null || echo чужое закрыто; } > walls
-echo 1 >> world; exec sleep 60`
+echo 1 >> world; echo готов
+while read -r line; do echo "услышал $line"; done`
 
 //сервер в настоящем докере
 func TestRunner(t *testing.T){
@@ -53,6 +54,16 @@ func TestRunner(t *testing.T){
 		t.Fatalf("майн не написал %s",file)
 		return ""
 	}
+	hear := func(r *Runner,want string){
+		t.Helper()
+		ctx,stop := context.WithTimeout(ctx,5*time.Second)
+		defer stop()
+		lines,err := r.Console(ctx,id,0)
+		ok("консоль",err)
+		for line := range lines{if line.Text == want{return}}
+		t.Fatalf("в консоли нет: %s",want)
+	}
+
 
 	//======
 
@@ -66,13 +77,27 @@ func TestRunner(t *testing.T){
 	ok("повтор создания",r.Create(ctx,id,25664,spec))
 	want := "1000\n4294967296\n0\n200000 100000\n512\nCapBnd:0000000000000000\nNoNewPrivs:1\nSeccomp:2\nдиск закрыт\nчужое закрыто\n"
 	if got := read("walls",10); got != want{t.Errorf("стены:\n%s\nхотя\n%s",got,want)}
+	hear(r,"готов")
+	ok("команда",r.Send(ctx,id,"op vova"))
+	hear(r,"услышал op vova")
+
+	//раннер перезапустили, сервер работал дальше
+	fresh,err := New("",0,folder,"",slog.New(slog.DiscardHandler))
+	if err != nil{t.Fatalf("новый раннер: %v",err)}
+	fresh.docker = c
+	hear(fresh,"готов")
+	ok("команда от нового",fresh.Send(ctx,id,"list"))
+	hear(r,"услышал list")
 
 	//убили, мир живой в новом контейнере
 	ok("убийство",c.ask(ctx,"POST",container(id)+"/kill",nil,nil))
 	ok("ждем",c.ask(ctx,"POST",container(id)+"/wait",nil,nil))
 	state("убит",servers.Crashed)
+	if err := r.Send(ctx,id,"list"); !errors.Is(err,servers.ErrNotRunning){t.Errorf("команда убитому: %v, хотя ErrNotRunning",err)}
 	ok("новый контейнер",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id)))
 	read("world",2)
+	ok("команда в новый контейнер",r.Send(ctx,id,"help"))
+	hear(r,"услышал help")
 
 	if err := r.Delete(ctx,id); err == nil{t.Error("снес работающий")}
 	ok("убийство",c.ask(ctx,"POST",container(id)+"/kill",nil,nil))

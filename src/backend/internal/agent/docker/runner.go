@@ -53,6 +53,7 @@ type Runner struct{
 	folders *os.Root //папка со всеми сервами
 	image string //образ в java
 	pulling sync.Map //какие образы щас качаю
+	servers sync.Map
 	logger *slog.Logger
 	command func(servers.Spec) []string//че запустить внутри
 }
@@ -70,7 +71,11 @@ func known(err error) error{
 }
 
 //врубаю
-func (r *Runner) Start(ctx context.Context,id string) error{return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))}
+func (r *Runner) Start(ctx context.Context,id string) error{
+	if _,err := r.connect(ctx,id); err != nil{return err}
+
+	return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))
+}
 
 //образ с нужной джавой
 func (r *Runner) javaImage(java int) string{return strings.ReplaceAll(r.image,"{java}",strconv.Itoa(java))}
@@ -139,6 +144,7 @@ func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec
 	state,err := r.State(ctx,id)
 	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
 	if state == servers.Running{return nil}
+	r.server(id).hang(nil)
 
 	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
 	if err := r.folders.MkdirAll(id,0o755); err != nil{return err}
@@ -161,6 +167,8 @@ func (r *Runner) giveFolder(ctx context.Context,id string) error{
 //конт сразу, а папка в корзину
 func (r *Runner) Delete(ctx context.Context,id string) error{
 	if err := r.docker.ask(ctx,"DELETE",container(id),nil,nil); err != nil && !errors.Is(err,errMissing){return err}
+	r.server(id).hang(nil)
+	r.servers.Delete(id)
 	if err := r.folders.MkdirAll(trash,0o755); err != nil{return err}
 	err := r.folders.Rename(id,filepath.Join(trash,time.Now().Format(time.DateOnly)+"_"+id))
 	if errors.Is(err,os.ErrNotExist){return nil}//если уже 
