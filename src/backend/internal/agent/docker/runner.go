@@ -26,6 +26,7 @@ const(
 
 	trash = "trash" //корзинка
 	keepTrash = 7*24*time.Hour //скок могу лежать в корзине
+	cleanEvery = time.Hour //для заглядки
 
 	sweeper = "sweeper" //уборщик
 	sweeperJava = 21 //образ для уборщика
@@ -287,4 +288,21 @@ func (r *Runner) remove(ctx context.Context,path string) error{
 	if errors.Is(err,errMissing){return nil}
 
 	return err
+}
+
+//заглядывает в корзинку
+//есть что то то клинит
+func (r *Runner) Clean(ctx context.Context){
+	tick := time.NewTicker(cleanEvery)
+	defer tick.Stop()
+
+	for{
+		if err := r.emptyTrash(ctx); err != nil{r.logger.Warn("корзинка не чистится","error",err)}
+
+		select{
+			case <-tick.C:
+			case <- ctx.Done():
+				return
+		}
+	}
 }
