@@ -36,6 +36,8 @@ type Runner struct{
 	lose bool // некст команду сделает
 }
 
+const evilName = "\x1b[2Jplugin.jar"
+
 //===========================================================================
 
 //новые фейк без сервер
@@ -133,4 +135,11 @@ func (r *Runner) Send(ctx context.Context,id,command string) error{
 		s.console.Write("выполнил: "+command)
 		return nil
 	})
+}
+
+//че в папке
+func (r *Runner) List(ctx context.Context, id,path string)([]servers.File,error){
+	if path != "."{return nil,servers.ErrNoFolder}
+
+	return []servers.File{{Name:evilName,Size:5}},nil
 }

@@ -88,3 +88,11 @@ func (r Runner) Console(ctx context.Context,id string,after int64)(<-chan consol
 	return w.lines,nil
 }
 
+//че в папке
+func (r Runner) List(ctx context.Context, id,path string)([]servers.File,error){
+	a,err := r.do(ctx,protocol.Command{Do:protocol.List,Server:id,Path:path})
+	for i := range a.Files{a.Files[i].Name = console.Clean(a.Files[i].Name)}
+
+	return a.Files,err
+}
+

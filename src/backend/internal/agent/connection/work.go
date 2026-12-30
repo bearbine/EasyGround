@@ -52,6 +52,8 @@ func (l *Link) execute(ctx context.Context,c protocol.Command){
 
 	var state servers.State
 	var err error
+	var files []servers.File
+
 	switch c.Do{
 	case protocol.Create:
 		err = l.runner.Create(work,c.Server,c.Port,*c.Spec)
@@ -65,8 +67,12 @@ func (l *Link) execute(ctx context.Context,c protocol.Command){
 		state,err = l.runner.State(work,c.Server)
 	case protocol.Send:
 		err = l.runner.Send(work,c.Server,c.Text)
+	case protocol.List:
+		files,err = l.runner.List(work,c.Server,c.Path)
 	}
-	l.answer(ctx,protocol.NewAnswer(c.ID,state,err))
+	answer := protocol.NewAnswer(c.ID,state,err)
+	answer.Files = files
+	l.answer(ctx,answer)
 }
 
 //лью консоль

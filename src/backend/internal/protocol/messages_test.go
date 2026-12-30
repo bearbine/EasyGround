@@ -41,6 +41,11 @@ func TestCommandCheck(t *testing.T){
 		{"evil_jar",`"start"`,`"create","port":25565,"spec":{"jar":"../evil.jar","java":21,"memory":4,"cores":2}`},
 		{"evil_port",`"start"`,`"create","port":22,"spec":{"jar":"paper.jar","java":21,"memory":4,"cores":2}`},
 		{"two_lines",`"start"`,`"send","text":"list\nop vor"`},
+		//из папки сервера не выйти
+		{"path_outside",`"start"`,`"list","path":"../evil"`},
+		{"path_absolute",`"start"`,`"list","path":"/etc"`},
+		//путь не для той команды
+		{"start_with_path",`"do"`,`"path":"mods","do"`},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
@@ -51,7 +56,7 @@ func TestCommandCheck(t *testing.T){
 
 //ошибка сервер не работает
 func TestAnswerError(t *testing.T){
-	for _,known := range []error{servers.ErrNotFound,servers.ErrNotRunning,servers.ErrInvalidSpec,ErrExpired,ErrRepeated}{
+	for _,known := range []error{servers.ErrNotFound,servers.ErrNotRunning,servers.ErrInvalidSpec,servers.ErrNoFolder,ErrExpired,ErrRepeated}{
 		if got := NewAnswer("1","",fmt.Errorf("docker: %w",known)).Err(); !errors.Is(got,known){t.Fatalf("доехало %v, хотя %v",got,known)}
 	}
 	if err := NewAnswer("1",servers.Running,nil).Err(); err != nil{t.Fatalf("все готово, а доехало %v",err)}
@@ -64,5 +69,5 @@ func TestVersion(t *testing.T){
 	for _,message := range []any{Handshake{},Command{},Answer{},Line{}}{
 		for _,field := range reflect.VisibleFields(reflect.TypeOf(message)){got += " "+strings.Split(field.Tag.Get("json"),",")[0]}
 	}
-	if want := "2: version now id until do server spec port text after id state error reason n text"; got != want{t.Fatalf("сообщения: %s, хотя %s",got,want)}
+	if want := "3: version now id until do server spec port text after path id state error reason files n text"; got != want{t.Fatalf("сообщения: %s, хотя %s",got,want)}
 }

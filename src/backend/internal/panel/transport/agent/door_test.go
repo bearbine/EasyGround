@@ -65,7 +65,7 @@ func TestDoor(t *testing.T){
 
 	answer := `{"id":"`+command.ID+`","state":"running"}`
 	ask("кривой ответ",400,"POST","/agent/1/answers","",answer+"}")
-	ask("огромный ответ",400,"POST","/agent/1/answers","",answer+strings.Repeat(" ",protocol.MaxMessage))
+	ask("огромный ответ",400,"POST","/agent/1/answers","",answer+strings.Repeat(" ",protocol.MaxAnswer))
 	ask("чужой пк",400,"POST","/agent/2/answers","",answer)
 	ask("норм ответ",204,"POST","/agent/1/answers","",answer)
 	ask("второй раз",400,"POST","/agent/1/answers","",answer)

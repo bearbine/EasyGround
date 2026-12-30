@@ -18,6 +18,7 @@ const VersionHeader = "Easyground-Protocol"
 //больше этого одно сообщение не бывает
 //режет тот кто читает из сети
 const MaxMessage = 4096
+const MaxAnswer = 1<<20 //1мб
 
 //че делать
 type Do string
@@ -29,9 +30,10 @@ const(
 	State Do = "state" //че щас с ним
 	Send Do = "send" //команда в консоль
 	Console Do = "console" //смотреть консоль
+	List Do = "list" //че в папке
 )
 
-const Version = 2//договор
+const Version = 3//договор
 //рукопожатие
 type Handshake struct{
 	Version int `json:"version"`
@@ -48,6 +50,7 @@ type Command struct{
 	Port int `json:"port,omitzero"` ///ток для create
 	Text string `json:"text,omitzero"` //ток для send
 	After int64 `json:"after,omitzero"` //ток для console
+	Path string `json:"path,omitzero"` // ток для list
 }
 
 //агент отвечает
@@ -56,6 +59,7 @@ type Answer struct{
 	State servers.State `json:"state,omitzero"`//ток для state
 	Error string `json:"error,omitzero"`
 	Reason string `json:"reason,omitzero"` //че случилось, для лога
+	Files []servers.File `json:"files,omitzero"` //ток для list
 }
 
 //строка консоли
@@ -99,8 +103,11 @@ func (h Handshake) Check() error{
 //агент чекает команду
 func (c Command) Check() error{
 	if !number.MatchString(c.ID) || !serverID.MatchString(c.Server) || c.Until.IsZero(){return fmt.Errorf("%w: номер, сервер или срок",ErrBadMessage)}
-	if (c.Spec != nil) != (c.Do == Create) || (c.Port != 0) != (c.Do == Create) || (c.Text != "") != (c.Do == Send) || c.After < 0 || c.After > 0 && c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
-
+	if (c.Spec != nil) != (c.Do == Create) || (c.Port != 0) != (c.Do == Create) || (c.Text != "") != (c.Do == Send) || (c.Path != "") != (c.Do == List) || c.After < 0 || c.After > 0 && c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
+	
+	//если что я заметил что тут сломался форматирование немного
+	//пусть будет так
+	//у меня и так оно свое
 	switch c.Do{
 		case Create://настройки чекаю второй раз
 			if c.Port < servers.MinPort || c.Port > servers.MaxPort {return fmt.Errorf("%w: порт %d",ErrBadMessage,c.Port)}
@@ -108,6 +115,8 @@ func (c Command) Check() error{
 		case Send://текст тоже
 			_,err := servers.CheckCommand(c.Text)
 		return err
+		case List:
+		return servers.CheckPath(c.Path)
 		case Start,Stop,Delete,State,Console://данных нету
 		return nil
 	}

@@ -35,7 +35,7 @@ func takeAlive(hub *remote.Hub) http.HandlerFunc{
 //ответ агента
 func takeAnswer(hub *remote.Hub,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
-		text,err := io.ReadAll(http.MaxBytesReader(w,r.Body,protocol.MaxMessage))
+		text,err := io.ReadAll(http.MaxBytesReader(w,r.Body,protocol.MaxAnswer))
 		var answer protocol.Answer
 		if err == nil{err = protocol.Read(text,&answer)}
 		if err == nil{err = hub.Answer(r.PathValue("host"),answer)}
