@@ -8,6 +8,7 @@ import(
 	"time"
 	"strconv"
 	"fmt"
+	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
@@ -26,12 +27,13 @@ type commandRequest struct{
 //===========================================================
 
 //команда в консоль
-func sendCommand(store ServerStore,runner func(hostID string) servers.Runner,logger *slog.Logger) http.HandlerFunc{
+func sendCommand(store ServerStore,watcher ServerWatcher,runner func(hostID string) servers.Runner,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
 		var request commandRequest
 		if !readJSON(w,r,&request){return}
 		command,err := servers.CheckCommand(request.Command)
 		if err != nil{http.Error(w,err.Error(),http.StatusBadRequest);return}
+		if strings.TrimPrefix(command,"/") == "stop" {pressServer(store,watcher,logger,servers.WantStopped)(w,r);return}
 
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)
 		defer cancel()
