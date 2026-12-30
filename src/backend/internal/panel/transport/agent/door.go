@@ -69,6 +69,7 @@ func NewHandler(hub *remote.Hub,store HostStore,closing context.Context,logger *
 	mux.HandleFunc("POST /agent/{host}/alive",takeAlive(hub))//я живой
 	mux.HandleFunc("POST /agent/{host}/answers",takeAnswer(hub,logger))//ответы
 	mux.HandleFunc("POST /agent/{host}/streams/{id}",takeStream(hub,logger))//консоль
+	mux.HandleFunc("POST /agent/{host}/files/{id}",takeFile(hub,logger))//файл	
 
 	return mux
 }
@@ -130,4 +131,15 @@ func welcome(w http.ResponseWriter,r *http.Request,store HostStore,logger *slog.
 	}
 
 	return true
+}
+
+//агент шлет файл
+func takeFile(hub *remote.Hub,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		control := http.NewResponseController(w)
+		_ = control.SetReadDeadline(time.Time{})
+		_ = control.SetWriteDeadline(time.Time{})
+		hang := func(){_ = control.SetReadDeadline(time.Now())}
+		finish(w,r,hub.File(r.PathValue("host"),r.PathValue("id"),r.Body,r.ContentLength,hang),logger)
+	}
 }

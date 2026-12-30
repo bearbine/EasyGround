@@ -37,7 +37,8 @@ type waiter struct{
 	answer chan protocol.Answer
 	link context.Context //связь по которой послал
 	lines chan console.Line //ток у консоли
-	view context.Context //ток у консоли, не = вьюер ушел
+	view context.Context //ток у консоли и файла, не = вьюер ушел
+	file *servers.Content //ток у файла
 }
 
 //хаб
@@ -154,4 +155,28 @@ func (h *Hub) Alive(hostID string){
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if l := h.links[hostID]; l != nil{l.quiet.Reset(silence)}
+}
+
+//агент шлет файл
+//отдаю тому кто просит
+func (h *Hub) File(hostID,id string,body io.Reader,size int64,hang func()) error{
+	w := h.take(hostID,id)
+	if w == nil || w.file == nil || size < 0{return ErrUnknown}
+
+	reader,writer := io.Pipe()
+	//вьюер ушел или пк пропал
+	cut := func(){
+		hang()
+		_ = writer.CloseWithError(servers.ErrOffline)
+	}
+	defer context.AfterFunc(w.view,cut)()
+	defer context.AfterFunc(w.link,cut)()
+	*w.file = servers.Content{Reader:reader,Closer:reader,Size:size}
+	w.answer <- protocol.Answer{ID:id}
+
+	_,err := io.Copy(writer,body)
+	_ = writer.CloseWithError(err)
+	if w.view.Err() != nil || w.link.Err() != nil{return nil}
+
+	return err
 }

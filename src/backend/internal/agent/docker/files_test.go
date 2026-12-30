@@ -5,6 +5,10 @@ import(
 	"os"
 	"path/filepath"
 	"testing"
+	"io"
+	"net"
+	"net/http"
+	"archive/tar"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
 )
@@ -32,4 +36,41 @@ func TestList(t *testing.T){
 		if files,err := r.List(t.Context(),"1",path); !errors.Is(err,servers.ErrNoFolder){t.Errorf("%s: %v %v, хотя ErrNoFolder",path,files,err)}
 	}
 	if _,err := r.List(t.Context(),"3","."); !errors.Is(err,servers.ErrNotFound){t.Errorf("нет серва: %v, хотя ErrNotFound",err)}
+}
+
+//проверка гета
+//ссылка папка труба от плагина = отказ
+func TestGet(t *testing.T){
+	path := filepath.Join(t.TempDir(),"d.sock")
+	listener,err := net.Listen("unix",path)
+	if err != nil{t.Fatalf("сокет: %v",err)}
+	kinds := map[string]byte{
+		"/data/server/a b#.txt":tar.TypeReg, //файл
+		"/data/server/link":tar.TypeSymlink, //ссылка
+		"/data/server/mods":tar.TypeDir, //папка
+		"/data/server/pipe":tar.TypeFifo, //труба
+	}
+
+	//вместо докера
+	docker := &http.Server{Handler:http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		kind,ok := kinds[r.URL.Query().Get("path")]
+		if !ok{http.Error(w,"нет",http.StatusNotFound);return}
+		text := ""
+		if kind == tar.TypeReg{text = "12345"}
+		out := tar.NewWriter(w)
+		_ = out.WriteHeader(&tar.Header{Name:"x",Typeflag:kind,Size:int64(len(text))})
+		_,_ = io.WriteString(out,text)
+		_ = out.Close()
+	})}
+	go func(){_ = docker.Serve(listener)}()
+	t.Cleanup(func(){_ = docker.Close()})
+	r := &Runner{docker:newClient(path,os.Getuid())}
+
+	file,err := r.Get(t.Context(),"1","a b#.txt")
+	if err != nil{t.Fatalf("файл: %v",err)}
+	text,err := io.ReadAll(file)
+	if err := errors.Join(err,file.Close()); err != nil || string(text) != "12345" || file.Size != 5{t.Errorf("файл: %q %d %v",text,file.Size,err)}
+	for _,name := range []string{"link","mods","pipe","нету"}{
+		if _,err := r.Get(t.Context(),"1",name); !errors.Is(err,servers.ErrNoFile){t.Errorf("%s: %v, хотя ErrNoFile",name,err)}
+	}
 }

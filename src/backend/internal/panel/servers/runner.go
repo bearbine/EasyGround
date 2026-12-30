@@ -38,4 +38,5 @@ type Runner interface{
 	Console(ctx context.Context,id string,after int64)(<-chan console.Line,error) //смотреть консоль
 	Send(ctx context.Context,id,command string) error //послать команду
 	List(ctx context.Context, id,path string)([]File,error) //че в папке
+	Get(ctx context.Context,id,path string)(Content,error) //скачать файл
 }

@@ -1,8 +1,11 @@
 package connection
 
-import(
+import (
 	"context"
+	"crypto/rand"
+	json "encoding/json/v2"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -12,8 +15,6 @@ import(
 	"testing"
 	"testing/synctest"
 	"time"
-	json "encoding/json/v2"	
-	"crypto/rand"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
@@ -64,6 +65,12 @@ type slowRunner struct{
 type anyHost struct{}
 func (anyHost) Get(_ context.Context,id string)(hosts.Host,error){return hosts.Host{ID:id},nil}
 
+//обещает 10 байт, дает 3
+type shortRunner struct{servers.Runner}
+func (shortRunner) Get(context.Context,string,string)(servers.Content,error){
+	file := io.NopCloser(strings.NewReader("123"))
+	return servers.Content{Reader:file,Closer:file,Size:10},nil
+}
 
 const serverID = "22222222-2222-4222-8222-222222222222"
 //=============================================================
@@ -191,5 +198,17 @@ func TestLinkSilence(t *testing.T){
 		if calls.Load() != 3{t.Errorf("звонков %d, хотя 3",calls.Load())}
 		time.Sleep(commandTime)
 		if slow.done.Load() != 1{t.Errorf("сделал %d раз, хотя 1",slow.done.Load())}
+	})
+}
+
+//файл дошел не весь
+func TestLinkFile(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hub := remote.NewHub()
+		connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),shortRunner{})
+		file,err := hub.Runner("1").Get(t.Context(),serverID,"world.zip")
+		if err != nil{t.Fatalf("файл: %v",err)}
+		defer func(){_ = file.Close()}()
+		if text,err := io.ReadAll(file); err == nil{t.Errorf("пришло %d из %d, а ошибки нет",len(text),file.Size)}
 	})
 }

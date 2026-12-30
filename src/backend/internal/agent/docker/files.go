@@ -7,6 +7,8 @@ import(
 	"io/fs"
 	"os"
 	"path/filepath"
+	"net/url"
+	"archive/tar"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
 )
@@ -37,4 +39,21 @@ func (r *Runner) List(_ context.Context, id,path string)([]servers.File,error){
 		files = append(files,servers.File{Name:entry.Name(),Folder:entry.IsDir(),Size:info.Size()})
 	}
 	return files,nil
+}
+
+//скачать файл
+//через докер некоторые файлы может не прочитать
+//ДОКЕР шлет TAR, в нем ОДИН файл
+func (r *Runner) Get(ctx context.Context, id,path string)(servers.Content,error){
+	body,err := r.docker.stream(ctx,container(id)+"/archive?path="+url.QueryEscape(workDir+"/"+path))
+	if errors.Is(err,errMissing){return servers.Content{},servers.ErrNoFile}
+	if err != nil{return servers.Content{},err}
+	archive := tar.NewReader(body)
+	file,err := archive.Next()
+	if err != nil || file.Typeflag != tar.TypeReg{
+		_ = body.Close()
+		return servers.Content{},errors.Join(servers.ErrNoFile,err)
+	}
+
+	return servers.Content{Reader:archive,Closer:body,Size:file.Size},nil
 }

@@ -5,6 +5,8 @@ import (
 	"sync"
 	"time"
 	"fmt"
+	"io"
+	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/console"
@@ -142,4 +144,13 @@ func (r *Runner) List(ctx context.Context, id,path string)([]servers.File,error)
 	if path != "."{return nil,servers.ErrNoFolder}
 
 	return []servers.File{{Name:evilName,Size:5}},nil
+}
+
+//скачать файл
+//есть ток plugin.jar
+func (r *Runner) Get(ctx context.Context,id,path string)(servers.Content,error){
+	if path != "plugin.jar"{return servers.Content{},servers.ErrNoFile}
+	file := io.NopCloser(strings.NewReader("12345"))
+
+	return servers.Content{Reader:file,Closer:file,Size:5},nil
 }

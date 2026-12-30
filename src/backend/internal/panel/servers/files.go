@@ -1,7 +1,8 @@
 package servers
 
-import(
+import (
 	"errors"
+	"io"
 	"io/fs"
 	"strings"
 	"unicode"
@@ -11,6 +12,7 @@ const maxPath = 1000
 
 var ErrInvalidPath = errors.New("путь только внутри папки сервера")
 var ErrNoFolder = errors.New("такой папки нет или ее не открыть")
+var ErrNoFile = errors.New("такого файла нет")
 
 //файл
 type File struct{
@@ -19,6 +21,12 @@ type File struct{
 	Size int64 `json:"size"` //байт
 }
 
+//содержимое файла
+type Content struct{
+	io.Reader
+	io.Closer
+	Size int64///байт
+}
 //=====================================================
 
 //чекаю путь

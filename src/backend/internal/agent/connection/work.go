@@ -34,7 +34,15 @@ func (l *Link) take(ctx,line context.Context,text []byte,now time.Time){
 		case l.slots <- struct{}{}:
 			go func(){
 				defer func(){<-l.slots}()
-				if c.Do == protocol.Console{l.stream(line,c)}else{l.execute(ctx,c)}
+				
+				switch c.Do{
+				case protocol.Console:
+					l.stream(line,c)
+				case protocol.Get:
+					l.sendFile(line,c)
+				default:
+					l.execute(ctx,c)
+				}
 			}()
 			return
 		default:
@@ -108,6 +116,11 @@ func (l *Link) answer(ctx context.Context,a protocol.Answer){
 func (l *Link) post(ctx context.Context,path string,body io.Reader){
 	r,err := http.NewRequestWithContext(ctx,http.MethodPost,l.url+path,body)
 	if err != nil{l.logger.Error("запрос панели","error",err); return}
+	if file,ok := body.(servers.Content); ok{
+		r.ContentLength = file.Size
+		if file.Size == 0{r.Body = http.NoBody}
+	}
+
 	response,err := l.http.Do(r)
 	if err == nil{
 		_ = response.Body.Close()
@@ -115,4 +128,13 @@ func (l *Link) post(ctx context.Context,path string,body io.Reader){
 		err = errors.New(response.Status)
 	}
 	if ctx.Err() == nil{l.logger.Warn("панель не приняла","path",path,"error",err)}
+}
+
+//шлю файл
+func (l *Link) sendFile(line context.Context,c protocol.Command){
+	file,err := l.runner.Get(line,c.Server,c.Path)
+	if err != nil{l.answer(line,protocol.NewAnswer(c.ID,"",err));return}
+	defer func(){_ = file.Close()}()
+
+	l.post(line,"/files/"+c.ID,file)
 }

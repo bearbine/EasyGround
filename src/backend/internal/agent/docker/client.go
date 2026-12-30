@@ -1,19 +1,19 @@
 package docker
 
-import(
+import (
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"strings"
-	json "encoding/json/v2"
-	"encoding/json/jsontext"
 	"net/url"
-
-	"github.com/bearbine/EasyGround/src/backend/internal/socket"	
+	"strings"
+	
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
 const(
@@ -100,6 +100,23 @@ func (c *client) attach(ctx context.Context, path string, old bool)(io.ReadWrite
 	if wire,ok := response.Body.(io.ReadWriteCloser); ok && response.StatusCode == http.StatusSwitchingProtocols{return wire,nil}
 
 	defer func(){ _ = response.Body.Close()}()
+	text,err := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
+	if err != nil{return nil,err}
+
+	return nil,refused(response.StatusCode,text)
+}
+
+//даю поток от докера
+//прочитал = закрой(УТОЧНЕНИЕ: ПОТОК, НЕ СЕБЯ) 
+//такой мини мем, смешно же?
+func (c *client) stream(ctx context.Context,path string)(io.ReadCloser,error){
+	r,err := http.NewRequestWithContext(ctx,"GET",api+path,nil)
+	if err != nil {return nil,err}
+	response,err := c.http.Do(r)
+	if err != nil {return nil,err}
+	if response.StatusCode == http.StatusOK {return response.Body,nil}
+
+	defer func(){_ = response.Body.Close()}()
 	text,err := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
 	if err != nil{return nil,err}
 

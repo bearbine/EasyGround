@@ -96,3 +96,15 @@ func (r Runner) List(ctx context.Context, id,path string)([]servers.File,error){
 	return a.Files,err
 }
 
+//скачать файл
+func (r Runner) Get(ctx context.Context,id,path string)(servers.Content,error){
+	wait,cancel := context.WithTimeout(ctx,answerTime)
+	defer cancel()
+
+	c := stamp(wait,protocol.Command{Do:protocol.Get,Server:id,Path:path})
+	w := &waiter{hostID:r.hostID,answer:make(chan protocol.Answer,1),view:ctx,file:&servers.Content{}}
+	if _,err := r.hub.ask(wait,c,w); err != nil{return servers.Content{},err}
+	if w.file.Reader == nil{return servers.Content{},protocol.ErrBadMessage}//сказал ок, а файла не дал
+
+	return *w.file,nil
+}

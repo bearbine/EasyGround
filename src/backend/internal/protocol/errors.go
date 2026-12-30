@@ -17,6 +17,8 @@ var codes = map[string]error{
 	"not_running":servers.ErrNotRunning,
 	"invalid_spec":servers.ErrInvalidSpec,
 	"no_folder":servers.ErrNoFolder,
+	"no_file":servers.ErrNoFile,
+
 	"bad_message":ErrBadMessage,
 	"expired":ErrExpired,
 	"repeated":ErrRepeated,
