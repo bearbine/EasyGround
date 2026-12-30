@@ -118,7 +118,7 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 	case "console":
 		return openConsole(ctx,panel,input,words[1])
 	case "files":
-		return filesMode(ctx,panel,input,words[1])
+		return filesMode(ctx,panel,bufio.NewScanner(os.Stdin),words[1]) 
 	case "settings":
 		return changeSettings(ctx,panel,input,words[1])	
 	}

@@ -10,6 +10,8 @@ import(
 	"net/url"
 	"path"
 	"strings"
+	"os"
+	"path/filepath"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"	
 )
@@ -51,26 +53,49 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 	folder := "/" //папка серва
 	for{
 			fmt.Print(folder+"> ")
-			if !input.Scan(){return nil}
+			if !input.Scan(){fmt.Println();return nil} //Ctrl+D
 			word,name,_ := strings.Cut(strings.TrimSpace(input.Text())," ")
+			full := path.Join(folder,name)
+			if path.IsAbs(name){full = path.Clean(name)}
 
 			var err error
 			switch word{
 
-			case "":
-			case "/exit":
-				return nil
 			case "ls":
 				err = showFiles(ctx,panel,id,folder)
 			case "cd":
-				next := path.Join(folder,name)
-				if path.IsAbs(name){next = path.Clean(name)}
-				if _,err = getFiles(ctx,panel,id,next); err == nil{folder = next}
-			default:
-				err = errors.New("тут есть ls, cd и /exit")
-
+				if _,err = getFiles(ctx,panel,id,full); err == nil{folder = full}
+			case "get":
+				err = saveFile(ctx,panel,id,full)
 		}
 		if errors.Is(err,client.ErrLoginAgain){return err}
 		if err != nil {fmt.Println("ошибка:",err)}
 	}
+}
+
+//скачать файл
+// /easyground/downloads
+//пока качаю он .part
+func saveFile(ctx context.Context,panel *client.Client, id,file string) error{
+	home,err := os.UserHomeDir()
+	if err != nil{return err}
+	folder := filepath.Join(home,"easyground","downloads")
+	if err := os.MkdirAll(folder,0o700); err != nil{return err}
+	downloads,err := os.OpenRoot(folder)
+	if err != nil{return err}
+	defer func(){_ = downloads.Close()}()
+
+	name := path.Base(file)
+	if _,err := downloads.Lstat(name); err == nil{return fmt.Errorf("%s уже есть в %s",name,folder)}
+	part,err := downloads.Create(name+".part")
+	if err != nil{return err}
+
+	address := url.URL{Path:"/api/servers/"+id+"/file"+file}
+	size,err := panel.Download(ctx,address.EscapedPath(),part)
+	err = errors.Join(err,part.Close())
+	if err != nil{return errors.Join(err,downloads.Remove(name+".part"))}
+	if err := downloads.Rename(name+".part",name); err != nil{return err}
+	fmt.Printf("скачал %.0f кб в %s\n",math.Ceil(float64(size)/1024),filepath.Join(folder,name))
+
+	return nil
 }

@@ -37,20 +37,46 @@ func (c *Client) listen(ctx context.Context,path string,last *string,line func(t
 	if err != nil{return err}
 	if *last != ""{r.Header.Set("Last-Event-ID",*last)}
 
-	response,err := (&http.Client{}).Do(r)
-	if err != nil{return fmt.Errorf("панель не отвечает: %w",err)}
-	defer func(){_ = response.Body.Close()}()
-	if response.Header.Get("WWW-Authenticate") == "DPoP"{return ErrLoginAgain}
-	if response.StatusCode != http.StatusOK{
-		text,_ := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
-		return errors.New(strings.TrimSpace(string(text)))
-	}
+	body,err :=  longAnswer(r)
+	if err != nil{return err}
+	defer func(){_ = body.Close()}()
 
-	rows := bufio.NewScanner(response.Body)
+	rows := bufio.NewScanner(body)
 	for rows.Scan(){
 		if number,ok := strings.CutPrefix(rows.Text(),"id: "); ok{*last = number}
 		if text,ok := strings.CutPrefix(rows.Text(),"data: "); ok{line(text)}
 	}
 	_ = rows.Err()
 	return nil
+}
+
+//скачать файл
+//если во время скачивания оборвалось
+// то ошибка
+func (c *Client) Download(ctx context.Context, path string, to io.Writer)(int64,error){
+	token,err := c.token(ctx)
+	if err != nil{return 0,err}
+	r,err := c.request(ctx,http.MethodGet,path,token,nil)
+	if err != nil{return 0,err}
+	body,err := longAnswer(r)
+	if err != nil{return 0,err}
+	defer func(){_ = body.Close()}()
+
+	size,err := io.Copy(to,body)
+	if err != nil{return 0,fmt.Errorf("файл не докачан: %w",err)}
+
+	return size,nil
+}
+
+//шлю запрос и даю ответ стримом
+func longAnswer(r *http.Request)(io.ReadCloser,error){
+	response,err := (&http.Client{}).Do(r)
+	if err != nil{return nil,fmt.Errorf("панель не отвечает: %w",err)}
+	if response.StatusCode == http.StatusOK{return response.Body,nil}
+
+	defer func(){_ = response.Body.Close()}()
+	if response.Header.Get("WWW-Authenticate") == "DPoP"{return nil,ErrLoginAgain}
+	text, _ := io.ReadAll(io.LimitReader(response.Body,maxAnswer))
+
+	return nil,errors.New(strings.TrimSpace(string(text)))
 }
