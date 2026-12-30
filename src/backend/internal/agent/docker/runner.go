@@ -16,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/agent/rules"
 )
 
 const(
@@ -34,18 +35,15 @@ const(
 	dataDir = "/data" //папка сервера внутри
 	workDir = dataDir+"/server" //тут майн живет
 
-	maxProcesses = 512 //скок процессов можно
 	tmpRules = "rw,exec,nosuid,nodev,size=128m" //временная папка
-
 	onlyHere = "127.0.0.1" //пока только этот пк
-	javaMemory = "-XX:MaxRAMPercentage=70" //скок памяти отдаю джаве
+	memoryLabel = "easyground.memory" //скок гб дал
 	logSize = "10m" //больше лог не растет
 )	
 
 const(
 	pullTime = 30*time.Minute //скок даю на образ
 	startTime = 10*time.Minute
-	patience = 2*time.Minute
 	
 	codeAsked = 143 //вышел потому что докер попросил
 )
@@ -55,16 +53,22 @@ const(
 type Runner struct{
 	docker *client
 	folders *os.Root //папка со всеми сервами
-	image string //образ в java
+	rulesPath string //где правила 
+	rules rules.Rules //правила
+	rulesMu sync.Mutex
+	mu sync.Mutex //запуски по одному
+	lock func(ctx context.Context,memory int) error //замок от линукса
 	pulling sync.Map //какие образы щас качаю
 	servers sync.Map
-	patience time.Duration //скок жду пока выключится
+	minute time.Duration //в тесте короче
 	logger *slog.Logger
 	command func(servers.Spec) []string//че запустить внутри
 }
 
 //как запустить майн
-func java(spec servers.Spec ) []string{return []string{"java",javaMemory,"-jar",spec.Jar,"nogui"}}
+func (r *Runner) java(spec servers.Spec) []string{
+	return []string{"java",fmt.Sprintf("-XX:MaxRAMPercentage=%d",r.fresh().JavaMemory),"-jar",spec.Jar,"nogui"}
+}
 
 //где конт в докере
 func container(id string) string{return "/containers/"+prefix+id}
@@ -84,6 +88,10 @@ func (r *Runner) Start(ctx context.Context,id string) error{
 	if err != nil{return err}
 	if !down(state){return nil}
 
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.fits(ctx,id); err != nil {return err}
+
 	r.server(id).forget()
 	if _,err := r.connect(ctx,id); err != nil{return err}
 
@@ -94,7 +102,7 @@ func (r *Runner) Start(ctx context.Context,id string) error{
 func network(id string) string{return "/networks/"+prefix+id}
 
 //образ с нужной джавой
-func (r *Runner) javaImage(java int) string{return strings.ReplaceAll(r.image,"{java}",strconv.Itoa(java))}
+func (r *Runner) javaImage(java int) string{return strings.ReplaceAll(r.fresh().Image,"{java}",strconv.Itoa(java))}
 
 //какую папку видно внутри
 func (r *Runner) mounts(folder string) []any{return []any{map[string]any{"Type":"bind","Source":filepath.Join(r.folders.Name(),folder),"Target":dataDir}}}
@@ -103,12 +111,17 @@ func (r *Runner) mounts(folder string) []any{return []any{map[string]any{"Type":
 //======================================================================
 
 //новый раннер
-func New(socket string, uid int, folder,image string,logger *slog.Logger)(*Runner,error){
+func New(socket string, uid int, folder,rulesPath string,logger *slog.Logger)(*Runner,error){
+	rule,err := rules.Load(rulesPath)
+	if err != nil {return nil,err}
 	if err := os.MkdirAll(folder,0o700); err != nil{return nil,err}
 	folders,err := os.OpenRoot(folder)
 	if err != nil{return nil,err}
 
-	return &Runner{docker:newClient(socket,uid),folders:folders,image:image,command:java,patience:patience,logger:logger},nil
+	r := &Runner{docker:newClient(socket,uid),folders:folders,rulesPath:rulesPath,rules:rule,lock:setLock,minute:time.Minute,logger:logger}
+	r.command = r.java
+
+	return r,nil
 }
 
 //бокс для серва
@@ -121,12 +134,14 @@ func (r *Runner) box(id string,port int,spec servers.Spec) map[string]any{
 		"User":fmt.Sprintf("%d:%d",player,player),//не рут
 		"WorkingDir":workDir,
 		"OpenStdin":true,//сюда пойдут команды
+		"Labels":map[string]string{memoryLabel:strconv.Itoa(spec.Memory)},
 		"ExposedPorts":map[string]any{gameTCP:struct{}{}},
 		"HostConfig":map[string]any{
 			"Memory":memory,
 			"MemorySwap":memory,//без подкачки
 			"NanoCpus":int64(spec.Cores)*1e9,
-			"PidsLimit":maxProcesses,
+			"PidsLimit":r.fresh().Processes,
+			"CgroupParent":lockName,//общий замок	
 			"NetworkMode":prefix+id,
 			"CapDrop":[]string{"ALL"},
 			"SecurityOpt":[]string{"no-new-privileges"},
@@ -154,6 +169,7 @@ func (r *Runner) State(ctx context.Context, id string)(servers.State,error){
 //готовлю контейнер
 func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec) error{
 	if err := spec.Validate(); err != nil{return err}
+	if err := r.fresh().Allow(spec); err != nil{return err}
 	state,err := r.State(ctx,id)
 	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
 	if err == nil && !down(state){return nil}
@@ -256,14 +272,15 @@ func (r *Runner) pull(ctx context.Context,image string){
 //вырубайся
 //не вырубился = докер убьет
 func (r *Runner) shutdown(ctx context.Context,id string){
-	polite,cancel := context.WithTimeout(ctx,r.patience)
+	patience := time.Duration(r.fresh().StopMinutes)*r.minute
+	polite,cancel := context.WithTimeout(ctx,patience)
 	defer cancel()
 	err := r.server(id).send(polite,"stop")
 	if err == nil{err = r.docker.ask(polite,"POST",container(id)+"/wait",nil,nil)}
 	if err == nil{return}
 
 	r.logger.Warn("майн не вышел сам","server",id,"error",err)
-	err = r.docker.ask(ctx,"POST",fmt.Sprintf("%s/stop?t=%.0f",container(id),r.patience.Seconds()),nil,nil)
+	err = r.docker.ask(ctx,"POST",fmt.Sprintf("%s/stop?t=%.0f",container(id),patience.Seconds()),nil,nil)
 	if err != nil{r.logger.Error("сервер не остановился","server",id,"error",err)}
 }
 

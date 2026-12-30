@@ -28,7 +28,7 @@ func run() int{
 	host := flag.String("host","","ид этого пк")
 	dockerPath := flag.String("docker",filepath.Join(os.Getenv("XDG_RUNTIME_DIR"),"docker.sock"),"сокет докера")
 	folder := flag.String("servers",filepath.Join(os.Getenv("HOME"),"easyground","servers"),"папка с серверами")
-	image := flag.String("image","eclipse-temurin:{java}-jre","образ с джавой")
+	rulesPath := flag.String("rules",filepath.Join(os.Getenv("HOME"),".config","easyground","rules.json"),"правила")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stderr,nil))
@@ -38,8 +38,8 @@ func run() int{
 		return 2
 	}
 	ctx,stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
-	runner,err := docker.New(*dockerPath,os.Getuid(),*folder,*image,logger)
-	if err != nil{logger.Error("папка с серверами","servers",*folder,"error",err);return 1}
+	runner,err := docker.New(*dockerPath,os.Getuid(),*folder,*rulesPath,logger)
+	if err != nil{logger.Error("правила или папка серверов","rules",*rulesPath,"servers",*folder,"error",err);return 1}
 
 	go runner.Clean(ctx)
 	defer stop()

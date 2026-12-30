@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
+	"github.com/bearbine/EasyGround/src/backend/internal/agent/rules"
 )
 
 //скрипт вместо майна
@@ -26,9 +27,18 @@ while read -r line; do echo "услышал $line"; [ "$line" = stop ] && [ ! -e
 //сервер в настоящем докере
 func TestRunner(t *testing.T){
 	c,ctx,folder := openDocker(t),t.Context(),t.TempDir()
-	r,err := New("",0,folder,"eclipse-temurin:{java}-jre",slog.New(slog.DiscardHandler))
+	rulesPath := filepath.Join(t.TempDir(),"rules.json")
+	setRules := func(text string){
+		t.Helper()
+		if err := os.WriteFile(rulesPath,[]byte(text),0o600); err != nil{t.Fatalf("правила: %v",err)}
+	}
+	const standard = `{"memory":7,"cores":4,"java":[21],"image":"eclipse-temurin:{java}-jre","java_memory":70,"processes":512,"stop_minutes":2}`
+	setRules(standard)
+	r,err := New("",0,folder,rulesPath,slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("раннер: %v",err)}
-	r.patience = 300*time.Millisecond
+	r.minute = 150*time.Millisecond
+	var locked int
+	r.lock = func(_ context.Context,memory int) error{locked = memory;return nil}
 	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c",spy}}
 
 	const id = "00000000-0000-4000-8000-000000000000"
@@ -102,7 +112,23 @@ func TestRunner(t *testing.T){
 	if len(plugged.Containers) != 1{t.Errorf("в сети сервера %d, хотя 1",len(plugged.Containers))}
 
 	//раннер перезапустили, сервер работал дальше
-	fresh,err := New("",0,folder,"",slog.New(slog.DiscardHandler))
+	const neighbour = "00000000-0000-4000-8000-000000000001"
+	t.Cleanup(func(){
+		ctx := context.Background()
+		_ = c.ask(ctx,"DELETE",container(neighbour)+"?force=1",nil,nil)
+		_ = r.remove(ctx,network(neighbour))
+		_ = r.wipe(ctx,neighbour)
+	})
+	if locked != 7{t.Errorf("замок %d гб, хотя 7",locked)}
+	if err := r.Create(ctx,neighbour,25663,servers.Spec{Jar:"paper.jar",Java:17,Memory:4,Cores:2}); !errors.Is(err,rules.ErrForbidden){t.Errorf("чужая java: %v, хотя ErrForbidden",err)}
+	ok("сосед",r.Create(ctx,neighbour,25663,spec))
+	if err := r.Start(ctx,neighbour); !errors.Is(err,rules.ErrForbidden){t.Errorf("4+4 из 7: %v, хотя ErrForbidden",err)}
+	setRules("{")
+	if err := r.Start(ctx,neighbour); !errors.Is(err,rules.ErrForbidden){t.Errorf("сломали файл: %v, хотя старые правила",err)}
+	setRules(strings.Replace(standard,"7","8",1))
+	ok("стало 8",r.Start(ctx,neighbour))
+	if locked != 8{t.Errorf("замок %d гб, хотя 8",locked)}
+	fresh,err := New("",0,folder,rulesPath,slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("новый раннер: %v",err)}
 	fresh.docker = c
 	hear(fresh,"Done (0.1s)! For help")
