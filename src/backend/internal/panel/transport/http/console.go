@@ -11,7 +11,8 @@ import(
 	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 const(
@@ -37,7 +38,7 @@ func sendCommand(store ServerStore,watcher ServerWatcher,runner func(hostID stri
 
 		ctx,cancel := context.WithTimeout(r.Context(),5*time.Second)
 		defer cancel()
-		server,err := store.AddCommand(ctx,currentActor(r),currentUser(r.Context()),r.PathValue("id"),command)
+		server,err := store.AddAction(ctx,currentActor(r),currentUser(r.Context()),r.PathValue("id"),audit.ServerCommand,command)
 		if errors.Is(err,servers.ErrNotFound){http.Error(w,"сервер не найден",http.StatusNotFound);return}
 		if err == nil{err = runner(server.HostID).Send(ctx,server.ID,command)}
 		if err != nil{runnerDenied(w,r,err,logger);return}

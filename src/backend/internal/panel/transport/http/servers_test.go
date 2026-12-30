@@ -40,7 +40,7 @@ func(s *fakeServerStore) SetWanted(ctx context.Context,actor audit.Actor,viewer 
 	s.viewer,s.wanted = viewer.ID,wanted
 	return nil
 }
-func(s *fakeServerStore) AddCommand(ctx context.Context,actor audit.Actor,viewer users.User,id,command string)(servers.Server,error){return servers.Server{ID:id},nil}
+func(s *fakeServerStore) AddAction(ctx context.Context,actor audit.Actor,viewer users.User,id string,event audit.Event,what string)(servers.Server,error){return servers.Server{ID:id},nil}
 
 func(s *fakeServerStore) SetSettings(ctx context.Context,actor audit.Actor,id,name string,spec servers.Spec) error{
 	s.created++

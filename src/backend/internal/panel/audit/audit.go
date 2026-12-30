@@ -32,6 +32,7 @@ const(
 	ServerDelete Event = "server_delete" //удалил
 	ServerCommand Event = "server_command" //послал команду в консоль
 	ServerSettings Event = "server_settings" //поменял настройки
+	FileGet Event = "file_get"//скачал файл
 )
 
 //==============================================
