@@ -48,6 +48,16 @@ const help = `
 
 var errUsage = errors.New("не так, набери help")
 
+const(
+	//Короче тут очень спорный момент как для меня
+	
+	//если кто-то в терминале разбирается, прошу создать пулл реквест
+	//что бы пофиксить вот эту часть
+	//если я все таки дойду то я поменяю сам
+	lineUp = "\x1b[1A" //курсор на строку вверх
+	eraseLine = "\x1b[2K" //стереть строку
+)
+
 //========================================
 
 //выполняет одну команду
@@ -274,16 +284,16 @@ func openConsole(ctx context.Context,panel *client.Client,input *bufio.Scanner,i
 	}()
 
 	fmt.Println("консоль, выйти: /exit")
-	for{
-		words,ok := ask(input,"")
-		command := strings.Join(words," ")
-		if !ok || command == "/exit"{break}
+	for input.Scan(){
+		command := strings.TrimSpace(input.Text())
+		if command == "/exit"{break}
 		select{
 		case err := <-closed:
 			return err
 		default:
 		}
 		if command == ""{continue}
+		fmt.Print(lineUp+eraseLine)
 		if err := panel.Do(ctx,http.MethodPost,"/api/servers/"+id+"/command",map[string]string{"command":command},nil); err != nil{fmt.Println("ошибка:",err)}
 	}
 	cancel()
