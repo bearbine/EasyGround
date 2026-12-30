@@ -46,7 +46,8 @@ func NewHandler(deps Deps) http.Handler{
 	mux.Handle("POST /api/servers/{id}/restart",entered(pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantRestart)))//перезапустить	
 	mux.Handle("GET /api/servers/{id}/console",entered(watchConsole(deps.Servers,deps.Sessions,deps.Runner,deps.Closing,deps.Logger)))//смотреть консоль
 	mux.Handle("POST /api/servers/{id}/command",entered(requireJSON(sendCommand(deps.Servers,deps.Watcher,deps.Runner,deps.Logger))))//команда в консоль
-	mux.Handle("GET /api/servers/{id}/files/{path...}",entered(listFiles(deps.Servers,deps.Runner,deps.Logger)))//че в папке	
+	mux.Handle("GET /api/servers/{id}/files/{path...}",entered(listFiles(deps.Servers,deps.Runner,deps.Logger)))//че в папке
+	mux.Handle("GET /api/servers/{id}/file/{path...}",entered(getFile(deps.Servers,deps.Runner,deps.Logger)))//скачать файл
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 

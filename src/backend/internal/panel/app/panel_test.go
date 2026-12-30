@@ -242,6 +242,10 @@ func TestPanel(t *testing.T){
 	if want := `[{"name":"plugin.jar","folder":false,"size":5}]`; last != want{t.Fatalf("файлы: %q, хотя %q",last,want)}
 	send("нет папки","GET","/api/servers/"+made.ID+"/files/a%20%D0%BC%3F/b",admin,"",404)
 	send("папка наружу","GET","/api/servers/"+made.ID+"/files/%2e%2e%2fevil",admin,"",400)
+	send("скачать","GET","/api/servers/"+made.ID+"/file/plugin.jar",admin,"",200)
+	if last != "12345"{t.Fatalf("файл: %q, хотя 12345",last)}
+	send("нет файла","GET","/api/servers/"+made.ID+"/file/mods",admin,"",404)
+	send("файл наружу","GET","/api/servers/"+made.ID+"/file/%2e%2e%2fevil",admin,"",400)
 	send("новые настройки","PUT","/api/servers/"+made.ID+"/settings",admin,`{"name":"survival","jar":"paper.jar","java":21,"memory":8,"cores":2}`,204)
 	send("перезапустить","POST","/api/servers/"+made.ID+"/restart",admin,"",202)
 	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)
@@ -266,7 +270,22 @@ func TestPanel(t *testing.T){
 
 	var events string
 	if err := adminPool.QueryRow(t.Context(),"SELECT string_agg(event || ' ' || target, ', ' ORDER BY id) FROM public.audit_log WHERE username = $1 AND target IS NOT NULL",panelUser).Scan(&events); err != nil{t.Fatalf("чтение аудита: %v",err)}
-	if want := "user_create panel-newcomer, host_create pc panel-newcomer, server_create survival, server_start survival, server_command survival: op vova, server_stop survival, server_settings survival: paper.jar, java 21, 4 гб, ядер 2 -> survival: paper.jar, java 21, 8 гб, ядер 2, server_restart survival, user_disable panel-newcomer, user_enable panel-newcomer, password_reset panel-newcomer"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+		want := strings.Join([]string{
+		"user_create panel-newcomer",
+		"host_create pc panel-newcomer",
+		"server_create survival",
+		"server_start survival",
+		"server_command survival: op vova",
+		"server_stop survival",
+		"file_get survival: plugin.jar",
+		"file_get survival: mods", //файла нет, но попытка записана
+		"server_settings survival: paper.jar, java 21, 4 гб, ядер 2 -> survival: paper.jar, java 21, 8 гб, ядер 2",
+		"server_restart survival",
+		"user_disable panel-newcomer",
+		"user_enable panel-newcomer",
+		"password_reset panel-newcomer",
+	},", ")
+	if events != want{t.Fatalf("аудит:\n%s\nхотя:\n%s",events,want)}
 }
 
 //аудит не пустой, а ключ нет
