@@ -31,6 +31,7 @@ const help = `
   stop <id>               вырубить
   settings <id>           поменять настройки
   console <id>            открыть консоль
+  files <id>              файлы сервера
   server-delete <id>      удалить
 
 юзеры
@@ -76,6 +77,7 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		"stop":1,
 		"server-delete":1,
 		"console":1,
+		"files":1,
 		"settings":1,
 	}
 
@@ -115,6 +117,8 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		return panel.Do(ctx,http.MethodDelete,"/api/servers/"+words[1],nil,nil)		
 	case "console":
 		return openConsole(ctx,panel,input,words[1])
+	case "files":
+		return filesMode(ctx,panel,input,words[1])
 	case "settings":
 		return changeSettings(ctx,panel,input,words[1])	
 	}
