@@ -238,6 +238,10 @@ func TestPanel(t *testing.T){
 	send("stop в консоли","POST","/api/servers/"+made.ID+"/command",admin,`{"command":"/stop"}`,202)
 	send("после stop","GET","/api/servers/"+made.ID,admin,"",200)
 	if want := `"wanted":"stopped"`; !strings.Contains(last,want){t.Fatalf("stop в консоли: %s, хотя есть %s",last,want)}
+	send("файлы","GET","/api/servers/"+made.ID+"/files/",admin,"",200)
+	if want := `[{"name":"plugin.jar","folder":false,"size":5}]`; last != want{t.Fatalf("файлы: %q, хотя %q",last,want)}
+	send("нет папки","GET","/api/servers/"+made.ID+"/files/a%20%D0%BC%3F/b",admin,"",404)
+	send("папка наружу","GET","/api/servers/"+made.ID+"/files/%2e%2e%2fevil",admin,"",400)
 	send("новые настройки","PUT","/api/servers/"+made.ID+"/settings",admin,`{"name":"survival","jar":"paper.jar","java":21,"memory":8,"cores":2}`,204)
 	send("перезапустить","POST","/api/servers/"+made.ID+"/restart",admin,"",202)
 	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)

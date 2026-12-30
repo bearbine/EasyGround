@@ -54,8 +54,10 @@ func runnerDenied(w http.ResponseWriter,r *http.Request,err error,logger *slog.L
 		http.Error(w,"сервер еще не создан на пк, нажми start",http.StatusConflict)
 	case errors.Is(err,servers.ErrOffline)://пк без связи
 		http.Error(w,err.Error(),http.StatusServiceUnavailable)
+	case errors.Is(err,servers.ErrNoFolder)://нет такой папки
+		http.Error(w,err.Error(),http.StatusNotFound)
 	default:
-		logger.Error("консоль сервера","error",err,"request_id",RequestID(r.Context()))
+		logger.Error("раннер отказал","error",err,"request_id",RequestID(r.Context()))
 		http.Error(w,"не удалось связаться с сервером",http.StatusInternalServerError)
 	}
 }
