@@ -60,6 +60,7 @@ type Runner struct{
 	lock func(ctx context.Context,memory int) error //замок от линукса
 	pulling sync.Map //какие образы щас качаю
 	servers sync.Map
+	raised sync.Map //ид серва (когда сам поднял)
 	minute time.Duration //в тесте короче
 	logger *slog.Logger
 	command func(servers.Spec) []string//че запустить внутри
@@ -86,14 +87,15 @@ func down(state servers.State) bool{return state == servers.Stopped || state == 
 func (r *Runner) Start(ctx context.Context,id string) error{
 	state,err := r.State(ctx,id)
 	if err != nil{return err}
-	if !down(state){return nil}
+	if !down(state){return r.hold(id)}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.fits(ctx,id); err != nil {return err}
 
+	if err := r.hold(id); err != nil {return err}
 	r.server(id).forget()
-	if _,err := r.connect(ctx,id); err != nil{return err}
+	if _,err := r.connect(ctx,id,false); err != nil{return err}
 
 	return known(r.docker.ask(ctx,"POST",container(id)+"/start",nil,nil))
 }
@@ -161,7 +163,7 @@ func (r *Runner) State(ctx context.Context, id string)(servers.State,error){
 	if err := known(r.docker.ask(ctx,"GET",container(id)+"/json",nil,&seen));err != nil{return "",err}
 	if seen.State.Status == "created"{return servers.Stopped,nil}
 	up := seen.State.Status == "running"
-	if up{if _,err := r.connect(ctx,id); err != nil {return "",err}}
+	if up{if _,err := r.connect(ctx,id,true); err != nil {return "",err}}
 
 	return r.server(id).state(up,seen.State.ExitCode,time.Since(seen.State.StartedAt)),nil
 }
@@ -170,6 +172,10 @@ func (r *Runner) State(ctx context.Context, id string)(servers.State,error){
 func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec) error{
 	if err := spec.Validate(); err != nil{return err}
 	if err := r.fresh().Allow(spec); err != nil{return err}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	state,err := r.State(ctx,id)
 	if err != nil && !errors.Is(err,servers.ErrNotFound){return err}
 	if err == nil && !down(state){return nil}
@@ -288,6 +294,7 @@ func (r *Runner) shutdown(ctx context.Context,id string){
 func (r *Runner) Stop(ctx context.Context,id string) error{
 	state,err := r.State(ctx,id)
 	if err != nil{return err}
+	if err := r.release(id); err != nil {return err}
 	if down(state) || state == servers.Stopping{return nil}
 
 	s := r.server(id)

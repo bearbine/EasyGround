@@ -42,6 +42,7 @@ func run() int{
 	if err != nil{logger.Error("правила или папка серверов","rules",*rulesPath,"servers",*folder,"error",err);return 1}
 
 	go runner.Clean(ctx)
+	go runner.Keep(ctx)
 	defer stop()
 
 	logger.Info("запуск","commit",build.Commit(),"socket",*path,"servers",*folder,"host",hostID)

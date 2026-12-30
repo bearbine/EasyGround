@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"fmt"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/rules"
@@ -151,13 +152,26 @@ func TestRunner(t *testing.T){
 	wait("вышел сам",servers.Stopped)
 
 	//завис 
-	//докер убил, но просили мы
+	//докер убил
 	ok("снова",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id),r.server(id).send(ctx,"грузись")))
 	wait("работает",servers.Running)
 	ok("завис",r.Send(ctx,id,"зависни"))
 	ok("стоп зависшему",r.Stop(ctx,id))
 	state("выключается",servers.Stopping)
 	wait("убит по просьбе",servers.Stopped)
+
+	//выключил
+	r.lookAround(ctx)
+	state("не поднял выключенный",servers.Stopped)
+	//упал = поднял
+	//упал = хватит
+	ok("снова",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id)))
+	for step,want := range []servers.State{servers.Starting,servers.Crashed}{
+		ok("убийство",c.ask(ctx,"POST",container(id)+"/kill",nil,nil))
+		ok("ждем",c.ask(ctx,"POST",container(id)+"/wait",nil,nil))
+		r.lookAround(ctx)
+		state(fmt.Sprintf("падение %d",step+1),want)
+	}
 
 	//вышел с кодом 0, но Done не сказал
 	ok("сломанный",errors.Join(r.Create(ctx,id,25664,spec),r.Start(ctx,id),r.server(id).send(ctx,"сломайся")))

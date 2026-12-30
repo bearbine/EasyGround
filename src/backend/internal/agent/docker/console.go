@@ -83,14 +83,14 @@ func (s *server) listen(wire io.ReadWriteCloser){
 }
 
 //коннект к консоли
-func (r *Runner) connect(ctx context.Context,id string)(*server,error){
+func (r *Runner) connect(ctx context.Context,id string,old bool)(*server,error){
 	s := r.server(id)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.wire != nil{return s,nil}
-	wire,err := r.docker.attach(ctx,container(id),!s.heard)
+	wire,err := r.docker.attach(ctx,container(id),old && !s.heard)
 	if err != nil{return nil,known(err)}
 	s.wire,s.heard = wire,true
 	go s.listen(wire)
