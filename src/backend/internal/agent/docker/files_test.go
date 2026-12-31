@@ -14,6 +14,7 @@ import(
 	"encoding/hex"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
 )
@@ -80,13 +81,13 @@ func TestGet(t *testing.T){
 	}
 }
 
-//пут в докер
-func TestPut(t *testing.T){
+//файлов в докер
+func TestFiles(t *testing.T){
 	c,ctx,folder := openDocker(t),t.Context(),t.TempDir()
 	r,err := New("",0,folder,filepath.Join(t.TempDir(),"rules.json"),slog.New(slog.DiscardHandler))
 	if err != nil{t.Fatalf("раннер: %v",err)}
 	r.lock = func(context.Context,int) error{return nil}
-	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c","mkdir world; echo мир > world/level.dat; read -r line"}}
+	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c","mkdir world; echo мир > world/level.dat; ln -s /etc etc; read -r line"}}
 
 	const id = "00000000-0000-4000-8000-000000000002"
 	t.Cleanup(func(){
@@ -107,6 +108,14 @@ func TestPut(t *testing.T){
 		t.Helper()
 		if text,err := os.ReadFile(filepath.Join(folder,id,"server",path)); err != nil || string(text) != want{t.Errorf("%s: %q %v, хотя %q",path,text,err,want)}
 	}
+	//мир уехал в корзинку, через неделю стерт
+	inTrash := func(want int) string{
+		t.Helper()
+		list,err := os.ReadDir(filepath.Join(folder,id,trash))
+		if err != nil || len(list) != want{t.Fatalf("в корзинке %d %v, хотя %d",len(list),err,want)}
+		if want == 0{return ""}
+		return list[0].Name()
+	}
 
 	//=====
 	if err := r.Create(ctx,id,25662,servers.Spec{Jar:"a.jar",Java:21,Memory:4,Cores:2}); err != nil{t.Fatalf("создание: %v",err)}
@@ -119,8 +128,16 @@ func TestPut(t *testing.T){
 	if err := r.Start(ctx,id); err != nil{t.Fatalf("запуск: %v",err)}
 	if err := put("a.jar","злой","злой"); !errors.Is(err,servers.ErrRunning){t.Errorf("включен: %v, хотя ErrRunning",err)}
 	check("a.jar","новый")
+	if err := r.DeleteFile(ctx,id,"a.jar"); !errors.Is(err,servers.ErrRunning){t.Errorf("удаление у включенного: %v, хотя ErrRunning",err)}
 	r.shutdown(ctx,id) //ждет пока выйдет
 
 	if err := put("world","1","1"); err == nil{t.Error("затер мир файлом")}
 	check("world/level.dat","мир\n")
+	if err := r.DeleteFile(ctx,id,"etc/passwd"); !errors.Is(err,servers.ErrNoFile){t.Errorf("вышел по ссылке: %v, хотя ErrNoFile",err)}
+	if err := errors.Join(r.DeleteFile(ctx,id,"world"),r.emptyTrash(ctx)); err != nil{t.Fatalf("удаление: %v",err)}
+	name := inTrash(1)
+	check("../trash/"+name+"/level.dat","мир\n")
+	old := time.Now().Add(-keepTrash).AddDate(0,0,-1).Format(time.DateOnly)+"_world"
+	if err := errors.Join(r.sweep(ctx,id,"mv",dataDir+"/trash/"+name,dataDir+"/trash/"+old),r.emptyTrash(ctx)); err != nil{t.Fatalf("чистка: %v",err)}
+	inTrash(0)
 }

@@ -121,3 +121,9 @@ func (r Runner) Put(ctx context.Context,id,path,hash string,file servers.Content
 
 	return err
 }
+
+//файл в корзину
+func (r Runner) DeleteFile(ctx context.Context,id,path string) error{
+	_,err := r.do(ctx,protocol.Command{Do:protocol.DeleteFile,Server:id,Path:path})
+	return err
+}

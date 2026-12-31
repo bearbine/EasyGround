@@ -42,6 +42,7 @@ func (l *Link) take(ctx,line context.Context,text []byte,now time.Time){
 					l.sendFile(line,c)
 				case protocol.Put:
 					l.answer(line,protocol.NewAnswer(c.ID,"",l.takeFile(line,c)))
+				
 				default:
 					l.execute(ctx,c)
 				}
@@ -79,6 +80,8 @@ func (l *Link) execute(ctx context.Context,c protocol.Command){
 		err = l.runner.Send(work,c.Server,c.Text)
 	case protocol.List:
 		files,err = l.runner.List(work,c.Server,c.Path)
+	case protocol.DeleteFile:
+		err = l.runner.DeleteFile(work,c.Server,c.Path)	
 	}
 	answer := protocol.NewAnswer(c.ID,state,err)
 	answer.Files = files

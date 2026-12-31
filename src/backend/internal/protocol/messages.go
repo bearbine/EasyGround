@@ -33,9 +33,11 @@ const(
 	List Do = "list" //че в папке
 	Get Do = "get"//скачать файл
 	Put Do = "put"//залить файл
+	DeleteFile Do = "delete_file"//файл в корзину
 )
 
-const Version = 5//договор
+const Version = 6//договор
+
 //рукопожатие
 type Handshake struct{
 	Version int `json:"version"`
@@ -109,7 +111,7 @@ func (c Command) Check() error{
 	if (c.Spec != nil) != (c.Do == Create) || 
 	(c.Port != 0) != (c.Do == Create) || 
 	(c.Text != "") != (c.Do == Send) || 
-	(c.Path != "") != (c.Do == List || c.Do == Get || c.Do == Put) || 
+	(c.Path != "") != (c.Do == List || c.Do == Get || c.Do == Put || c.Do == DeleteFile) || 
 	(c.Hash != "") != (c.Do == Put) || 
 	c.After < 0 || 
 	c.After > 0 &&
@@ -125,7 +127,7 @@ func (c Command) Check() error{
 		case Send://текст тоже
 			_,err := servers.CheckCommand(c.Text)
 		return err
-		case List,Get:
+		case List,Get,DeleteFile:
 		return servers.CheckPath(c.Path)
 		case Put:
 		return errors.Join(servers.CheckPath(c.Path),servers.CheckHash(c.Hash))

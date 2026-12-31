@@ -45,6 +45,7 @@ func TestCommandCheck(t *testing.T){
 		{"path_outside",`"start"`,`"list","path":"../evil"`},
 		{"path_absolute",`"start"`,`"list","path":"/etc"`},
 		{"get_outside",`"start"`,`"get","path":"../evil"`},
+		{"delete_outside",`"start"`,`"delete_file","path":"../evil"`},
 		{"put_outside",`"start"`,`"put","path":"../evil","hash":"`+strings.Repeat("a",64)+`"`},
 		//без хеша сверять не с чем
 		{"put_without_hash",`"start"`,`"put","path":"mods/my.jar"`},
@@ -85,7 +86,7 @@ func TestVersion(t *testing.T){
 	}
 	
 	want := strings.Join([]string{
-		"5:",//версия
+		"6:",//версия
 		"version now", //Handshake
 		"id until do server spec port text after path hash", //Command
 		"id state error reason files", //Answer

@@ -17,6 +17,11 @@ import (
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
 
+//когда выкинул
+//милисеки мне посоветовали как решение бага с именами
+//по этому я их юзаю, вполне норм себя показали
+const throwAt = "2006-01-02_15-04-05.000"
+
 //============================================
 
 //папка одного серва
@@ -99,4 +104,23 @@ func (r *Runner) Put(ctx context.Context, id,path,hash string, file servers.Cont
 	if _,err := temp.Seek(0,io.SeekStart); err != nil{return err}
 
 	return r.unpack(context.WithoutCancel(ctx),id,filepath.Dir(path),temp)
+}
+
+//файл или папка 
+//в корзину серва
+func (r *Runner) DeleteFile(ctx context.Context, id,path string) error{
+	home,err := r.home(id)
+	if err != nil {return err}
+	defer func(){_ = home.Close()}()
+	if _,err := home.Lstat(path); err != nil {return fmt.Errorf("%w: %w",servers.ErrNoFile,err)}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	state,err := r.State(ctx,id)
+	if err != nil {return err}
+	if !down(state) {return servers.ErrRunning}
+	if err := r.giveFolder(ctx,id,trash); err != nil{return err}
+	name := time.Now().Format(throwAt)+"_"+filepath.Base(path)
+
+	return r.sweep(ctx,id,"mv","-T",workDir+"/"+path,filepath.Join(dataDir,trash,name))
 }

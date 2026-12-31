@@ -40,4 +40,5 @@ type Runner interface{
 	List(ctx context.Context, id,path string)([]File,error) //че в папке
 	Get(ctx context.Context,id,path string)(Content,error) //скачать файл
 	Put(ctx context.Context,id,path,hash string,file Content) error//залить файл
+	DeleteFile(ctx context.Context,id,path string) error //файл в корзину
 }

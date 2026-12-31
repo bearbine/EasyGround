@@ -160,3 +160,10 @@ func (r *Runner) Put(ctx context.Context,id,path,hash string,file servers.Conten
 	_,err := io.Copy(io.Discard,file)
 	return err
 }
+
+//файл в корзину
+//есть ток plugin.jar
+func (r *Runner) DeleteFile(ctx context.Context,id,path string) error{
+	if path != "plugin.jar"{return servers.ErrNoFile}
+	return nil
+}

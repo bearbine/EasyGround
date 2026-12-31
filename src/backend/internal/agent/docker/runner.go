@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 	"sync"
+	"time"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/rules"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
 
 const(
@@ -57,6 +57,7 @@ type Runner struct{
 	rules rules.Rules //правила
 	rulesMu sync.Mutex
 	mu sync.Mutex //запуски по одному
+	sweeping sync.Mutex //уборщик
 	lock func(ctx context.Context,memory int) error //замок от линукса
 	pulling sync.Map //какие образы щас качаю
 	servers sync.Map
@@ -187,14 +188,14 @@ func (r *Runner) Create(ctx context.Context,id string,port int,spec servers.Spec
 	if err := r.docker.ask(ctx,"POST","/networks/create",map[string]any{"Name":prefix+id},nil); err != nil{return err}
 	if err := r.make(ctx,id,r.box(id,port,spec)); err != nil{return err}
 
-	return r.giveFolder(ctx,id)
+	return r.giveFolder(ctx,id,filepath.Base(workDir))
 }
 
 //папку отдаю майну
-func (r *Runner) giveFolder(ctx context.Context,id string) error{
+func (r *Runner) giveFolder(ctx context.Context, id,folder string) error{
 	var archive bytes.Buffer
 	w := tar.NewWriter(&archive)
-	err := w.WriteHeader(&tar.Header{Name:filepath.Base(workDir)+"/",Typeflag:tar.TypeDir,Mode:0o755,Uid:player,Gid:player})
+	err := w.WriteHeader(&tar.Header{Name:folder+"/",Typeflag:tar.TypeDir,Mode:0o755,Uid:player,Gid:player})
 	if err := errors.Join(err,w.Close()); err != nil{return err}
 
 	return r.docker.send(ctx,"PUT",container(id)+"/archive?path="+dataDir,&archive,nil)
@@ -214,26 +215,55 @@ func (r *Runner) Delete(ctx context.Context,id string) error{
 	return err
 }
 
-//чищу корзинку
-func (r *Runner) emptyTrash(ctx context.Context) error{
-	list,err := fs.ReadDir(r.folders.FS(),trash)
-	if errors.Is(err,os.ErrNotExist){return nil}
-	if err != nil{return err}
+//кто отлежал свои 7 дней
+func (r *Runner) expired(folder string)([]string,error){
+	list,err := fs.ReadDir(r.folders.FS(),folder)
+	if errors.Is(err,os.ErrNotExist){return nil,nil}
+	if err != nil{return nil,err}
 
-	for _,folder := range list{
-		day,_,_ := strings.Cut(folder.Name(),"_")
+	var names []string
+	for _,entry := range list{
+		day,_,_ := strings.Cut(entry.Name(),"_")
 		thrown,err := time.Parse(time.DateOnly,day)
-		if err != nil || time.Since(thrown) < keepTrash{continue}
-		if err := r.wipe(ctx,filepath.Join(trash,folder.Name())); err != nil{return err}
+		if err == nil && time.Since(thrown) >= keepTrash{names = append(names,entry.Name())}
+	}
+	return names,nil
+}
+
+//чищу корзинку с сервами
+//потом корзинку у каждого серва
+func (r *Runner) emptyTrash(ctx context.Context) error{
+	names,err := r.expired(trash)
+	if err != nil{return err}
+	for _,name := range names{if err := r.wipe(ctx,filepath.Join(trash,name)); err != nil{return err}}
+
+	list,err := fs.ReadDir(r.folders.FS(),".")
+	if err != nil{return err}
+	for _,folder := range list{
+		id := folder.Name()
+		names,err := r.expired(filepath.Join(id,trash))
+		if err != nil{return err}
+		//Я ЗНАЮ ЧТО НЕ ОЧЕНЬ И СТРАШНО, НО ОН ВИДИТ ТОЛЬКО СВОЕ
+		//ДАЙ БОГ ВСЕ БУДЕТ ХОРОШО
+		for _,name := range names{if err := r.sweep(ctx,id,"rm","-rf",filepath.Join(dataDir,trash,name)); err != nil{return err}}
 	}
 	return nil
 }
 
 //вайпаю папку
 func (r *Runner) wipe(ctx context.Context,folder string) error{
+	if err := r.sweep(ctx,folder,"find",dataDir,"-mindepth","2","-delete"); err != nil{return err}
+	return r.folders.RemoveAll(folder)
+}
+
+//уборщик
+//делает одну команду в папке серва
+func (r *Runner) sweep(ctx context.Context,folder string,command ...string) error{
+	r.sweeping.Lock()
+	defer r.sweeping.Unlock()
 	box := map[string]any{
 		"Image":r.javaImage(sweeperJava),
-		"Entrypoint":[]string{"find",workDir,"-mindepth","1","-delete"},
+		"Entrypoint":command,
 		"User":fmt.Sprintf("%d:%d",player,player),
 		"HostConfig":map[string]any{
 			"NetworkMode":"none",
@@ -249,7 +279,7 @@ func (r *Runner) wipe(ctx context.Context,folder string) error{
 	if err := r.docker.ask(ctx,"POST",container(sweeper)+"/wait",nil,&end); err != nil{return err}
 	if end.StatusCode != 0{return fmt.Errorf("уборка %s: код %d",folder,end.StatusCode)}
 
-	return errors.Join(r.folders.RemoveAll(folder),r.docker.ask(ctx,"DELETE",container(sweeper),nil,nil))
+	return r.docker.ask(ctx,"DELETE",container(sweeper),nil,nil)
 }
 
 //делаю контейнер
