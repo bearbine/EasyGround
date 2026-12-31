@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"crypto/sha256"
 	"encoding/hex"
+	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
@@ -89,7 +90,7 @@ func (r *Runner) Put(ctx context.Context, id,path,hash string, file servers.Cont
 
 	sum := sha256.New()
 	archive := tar.NewWriter(temp)
-	header := tar.Header{Name:filepath.Base(path),Mode:0o644,Uid:player,Gid:player,Size:file.Size}
+	header := tar.Header{Name:filepath.Base(path),Mode:0o644,Uid:player,Gid:player,Size:file.Size,ModTime:time.Now()}
 
 	if err := archive.WriteHeader(&header); err != nil{return err}
 	if _,err := io.CopyN(io.MultiWriter(archive,sum),file,file.Size); err != nil{return err}
