@@ -1,22 +1,23 @@
 package main
 
-import(
+import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/url"
-	"path"
-	"strings"
 	"os"
+	"path"
 	"path/filepath"
-	"io"
-	"crypto/sha256"
-	"encoding/hex"	
+	"strings"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/client"	
+	"github.com/bearbine/EasyGround/src/backend/internal/client"
 )
 
 //файл серва
@@ -71,7 +72,7 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 			case "get":
 				err = saveFile(ctx,panel,id,full)
 			case "put":
-				err = sendFile(ctx,panel,id,folder,name)
+				if name != ""{err = sendFolder(ctx,panel,id,folder,name)}
 			case "delete":
 				if name != ""{err = deleteFile(ctx,panel,id,full)}
 		}
@@ -110,9 +111,6 @@ func saveFile(ctx context.Context,panel *client.Client, id,file string) error{
 //залить файл
 //сверяю хеш, потом файл
 func sendFile(ctx context.Context,panel *client.Client,id,folder,name string) error{
-	home,err := os.UserHomeDir()
-	if err != nil{return err}
-	if rest,ok := strings.CutPrefix(name,"~/"); ok{name = filepath.Join(home,rest)}
 	file,err := os.Open(name) //#nosec G304
 	if err != nil{return err}
 	defer func(){_ = file.Close()}()
@@ -134,4 +132,20 @@ func sendFile(ctx context.Context,panel *client.Client,id,folder,name string) er
 func deleteFile(ctx context.Context,panel *client.Client,id,file string) error{
 	address := url.URL{Path:"/api/servers/"+id+"/file"+file}
 	return panel.Do(ctx,http.MethodDelete,address.EscapedPath(),nil,nil)
+}
+
+//папка с пк, файл за файлом
+func sendFolder(ctx context.Context, panel *client.Client, id,folder,name string) error{
+	home,err := os.UserHomeDir()
+	if err != nil {return err}
+	if rest,ok := strings.CutPrefix(name,"~/"); ok{name = filepath.Join(home,rest)}
+	name = filepath.Clean(name)
+
+	return filepath.WalkDir(name,func(file string,entry fs.DirEntry, err error) error{
+		if err != nil || entry.IsDir(){return err}
+		inside,err := filepath.Rel(filepath.Dir(name),filepath.Dir(file))
+		if err != nil{return err}
+
+		return sendFile(ctx,panel,id,path.Join(folder,inside),file)
+	})
 }
