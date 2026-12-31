@@ -96,3 +96,21 @@ func putFile(store ServerStore, runner func(hostID string) servers.Runner, logge
 		w.WriteHeader(http.StatusNoContent)
 	}
 } 
+
+//файл или папку
+//до корзинки
+func deleteFile(store ServerStore, runner func(hostID string) servers.Runner, logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter, r *http.Request){
+		path := r.PathValue("path")
+		if err := servers.CheckPath(path); err != nil {http.Error(w,err.Error(),http.StatusBadRequest); return}
+
+		ctx,cancel := context.WithTimeout(r.Context(),10*time.Second)
+		defer cancel()
+		server,err := store.AddAction(ctx,currentActor(r),currentUser(ctx),r.PathValue("id"),audit.FileDelete,path)
+		if errors.Is(err,servers.ErrNotFound){http.Error(w,"сервер не найден",http.StatusNotFound); return}
+		if err == nil{err = runner(server.HostID).DeleteFile(ctx,server.ID,path)}
+		if err != nil{runnerDenied(w,r,err,logger); return}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

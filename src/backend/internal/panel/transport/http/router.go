@@ -49,6 +49,7 @@ func NewHandler(deps Deps) http.Handler{
 	mux.Handle("GET /api/servers/{id}/files/{path...}",entered(listFiles(deps.Servers,deps.Runner,deps.Logger)))//че в папке
 	mux.Handle("GET /api/servers/{id}/file/{path...}",entered(getFile(deps.Servers,deps.Runner,deps.Logger)))//скачать файл
 	mux.Handle("PUT /api/servers/{id}/upload/{hash}/{path...}",entered(putFile(deps.Servers,deps.Runner,deps.Logger)))//залить файл
+	mux.Handle("DELETE /api/servers/{id}/file/{path...}",entered(deleteFile(deps.Servers,deps.Runner,deps.Logger)))//файл в корзину
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 

@@ -255,6 +255,8 @@ func TestPanel(t *testing.T){
 	if last != "12345"{t.Fatalf("файл: %q, хотя 12345",last)}
 	send("нет файла","GET","/api/servers/"+made.ID+"/file/mods",admin,"",404)
 	send("файл наружу","GET","/api/servers/"+made.ID+"/file/%2e%2e%2fevil",admin,"",400)
+	send("удалить","DELETE","/api/servers/"+made.ID+"/file/plugin.jar",admin,"",204)
+	send("удалить чего нет","DELETE","/api/servers/"+made.ID+"/file/mods",admin,"",404)
 	send("новые настройки","PUT","/api/servers/"+made.ID+"/settings",admin,`{"name":"survival","jar":"paper.jar","java":21,"memory":8,"cores":2}`,204)
 	send("перезапустить","POST","/api/servers/"+made.ID+"/restart",admin,"",202)
 	send("удаление пк с сервером","DELETE","/api/hosts/"+hostID,admin,"",409)
@@ -289,7 +291,9 @@ func TestPanel(t *testing.T){
 		"server_command survival: op vova",
 		"server_stop survival",
 		"file_get survival: plugin.jar",
-		"file_get survival: mods", 
+		"file_get survival: mods",
+		"file_delete survival: plugin.jar",
+		"file_delete survival: mods",	
 		"server_settings survival: paper.jar, java 21, 4 гб, ядер 2 -> survival: paper.jar, java 21, 8 гб, ядер 2",
 		"server_restart survival",
 		"user_disable panel-newcomer",

@@ -34,6 +34,7 @@ const(
 	ServerSettings Event = "server_settings" //поменял настройки
 	FileGet Event = "file_get"//скачал файл
 	FilePut Event = "file_put" //залил файл 
+	FileDelete Event = "file_delete" //удалил файл
 )
 
 //==============================================
