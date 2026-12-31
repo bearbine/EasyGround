@@ -12,6 +12,9 @@ import(
 	"strings"
 	"os"
 	"path/filepath"
+	"io"
+	"crypto/sha256"
+	"encoding/hex"	
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"	
 )
@@ -67,6 +70,8 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 				if _,err = getFiles(ctx,panel,id,full); err == nil{folder = full}
 			case "get":
 				err = saveFile(ctx,panel,id,full)
+			case "put":
+				err = sendFile(ctx,panel,id,folder,name)
 		}
 		if errors.Is(err,client.ErrLoginAgain){return err}
 		if err != nil {fmt.Println("ошибка:",err)}
@@ -96,6 +101,29 @@ func saveFile(ctx context.Context,panel *client.Client, id,file string) error{
 	if err != nil{return errors.Join(err,downloads.Remove(name+".part"))}
 	if err := downloads.Rename(name+".part",name); err != nil{return err}
 	fmt.Printf("скачал %.0f кб в %s\n",math.Ceil(float64(size)/1024),filepath.Join(folder,name))
+
+	return nil
+}
+
+//залить файл
+//сверяю хеш, потом файл
+func sendFile(ctx context.Context,panel *client.Client,id,folder,name string) error{
+	home,err := os.UserHomeDir()
+	if err != nil{return err}
+	if rest,ok := strings.CutPrefix(name,"~/"); ok{name = filepath.Join(home,rest)}
+	file,err := os.Open(name) //#nosec G304
+	if err != nil{return err}
+	defer func(){_ = file.Close()}()
+
+	sum := sha256.New()
+	size,err := io.Copy(sum,file)
+	if err != nil{return err}
+	if _,err := file.Seek(0,io.SeekStart); err != nil{return err}
+
+	full := path.Join(folder,filepath.Base(name))
+	address := url.URL{Path:"/api/servers/"+id+"/upload/"+hex.EncodeToString(sum.Sum(nil))+full}
+	if err := panel.Upload(ctx,address.EscapedPath(),file,size); err != nil{return err}
+	fmt.Printf("залил %.0f кб в %s\n",math.Ceil(float64(size)/1024),full)
 
 	return nil
 }
