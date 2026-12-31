@@ -72,6 +72,8 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 				err = saveFile(ctx,panel,id,full)
 			case "put":
 				err = sendFile(ctx,panel,id,folder,name)
+			case "delete":
+				if name != ""{err = deleteFile(ctx,panel,id,full)}
 		}
 		if errors.Is(err,client.ErrLoginAgain){return err}
 		if err != nil {fmt.Println("ошибка:",err)}
@@ -126,4 +128,10 @@ func sendFile(ctx context.Context,panel *client.Client,id,folder,name string) er
 	fmt.Printf("залил %.0f кб в %s\n",math.Ceil(float64(size)/1024),full)
 
 	return nil
+}
+
+//файл или папку в корзину
+func deleteFile(ctx context.Context,panel *client.Client,id,file string) error{
+	address := url.URL{Path:"/api/servers/"+id+"/file"+file}
+	return panel.Do(ctx,http.MethodDelete,address.EscapedPath(),nil,nil)
 }
