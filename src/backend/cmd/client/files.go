@@ -70,7 +70,7 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 			case "cd":
 				if _,err = getFiles(ctx,panel,id,full); err == nil{folder = full}
 			case "get":
-				err = saveFile(ctx,panel,id,full)
+				if name != ""{err = saveFolder(ctx,panel,id,full,path.Base(full))}
 			case "put":
 				if name != ""{err = sendFolder(ctx,panel,id,folder,name)}
 			case "delete":
@@ -81,20 +81,23 @@ func filesMode(ctx context.Context,panel *client.Client, input *bufio.Scanner, i
 	}
 }
 
-//скачать файл
-// /easyground/downloads
-//пока качаю он .part
-func saveFile(ctx context.Context,panel *client.Client, id,file string) error{
+//  easyground/downloads
+func openDownloads()(*os.Root,error){
 	home,err := os.UserHomeDir()
-	if err != nil{return err}
+	if err != nil{return nil,err}
 	folder := filepath.Join(home,"easyground","downloads")
-	if err := os.MkdirAll(folder,0o700); err != nil{return err}
-	downloads,err := os.OpenRoot(folder)
+	if err := os.MkdirAll(folder,0o700); err != nil {return nil,err}
+
+	return os.OpenRoot(folder)
+}
+
+//скачать файл
+//пока качаю он .part
+func saveFile(ctx context.Context,panel *client.Client, id,file,name string) error{
+	downloads,err := openDownloads()
 	if err != nil{return err}
 	defer func(){_ = downloads.Close()}()
-
-	name := path.Base(file)
-	if _,err := downloads.Lstat(name); err == nil{return fmt.Errorf("%s уже есть в %s",name,folder)}
+	if _,err := downloads.Lstat(name); err == nil{return fmt.Errorf("%s уже есть в %s",name,downloads.Name())}
 	part,err := downloads.Create(name+".part")
 	if err != nil{return err}
 
@@ -103,8 +106,30 @@ func saveFile(ctx context.Context,panel *client.Client, id,file string) error{
 	err = errors.Join(err,part.Close())
 	if err != nil{return errors.Join(err,downloads.Remove(name+".part"))}
 	if err := downloads.Rename(name+".part",name); err != nil{return err}
-	fmt.Printf("скачал %.0f кб в %s\n",math.Ceil(float64(size)/1024),filepath.Join(folder,name))
+	fmt.Printf("скачал %.0f кб в %s\n",math.Ceil(float64(size)/1024),filepath.Join(downloads.Name(),name))
 
+	return nil
+}
+
+//скачаю фолдер
+///пока качаю он .part
+func saveFolder(ctx context.Context, panel *client.Client, id,from,to string) error{
+	files,err := getFiles(ctx,panel,id,from)
+	if err != nil{return saveFile(ctx,panel,id,from,to)} //не папка а файл
+	
+	downloads,err := openDownloads()
+	if err != nil{return err}
+	defer func(){_ = downloads.Close()}()
+	if _,err := downloads.Lstat(to); err == nil{return fmt.Errorf("%s уже есть в %s",to,downloads.Name())}
+	if err := downloads.Mkdir(to,0o700); err != nil {return err}
+
+	for _,f := range files{
+		save := saveFile
+		if f.Folder{save = saveFolder}
+		err := save(ctx,panel,id,path.Join(from,f.Name),filepath.Join(to,f.Name))
+		if err != nil {return errors.Join(err,downloads.RemoveAll(to))}
+	}
+	
 	return nil
 }
 
@@ -149,3 +174,5 @@ func sendFolder(ctx context.Context, panel *client.Client, id,folder,name string
 		return sendFile(ctx,panel,id,path.Join(folder,inside),file)
 	})
 }
+
+
