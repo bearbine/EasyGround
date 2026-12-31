@@ -1,16 +1,19 @@
 package docker
 
-import(
+import (
+	"archive/tar"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
-	"net/url"
-	"archive/tar"
+	"crypto/sha256"
+	"encoding/hex"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
 )
 
 //============================================
@@ -56,4 +59,43 @@ func (r *Runner) Get(ctx context.Context, id,path string)(servers.Content,error)
 	}
 
 	return servers.Content{Reader:archive,Closer:body,Size:file.Size},nil
+}
+
+//распаковка в папку
+func (r *Runner) unpack(ctx context.Context, id,folder string, archive io.Reader) error{
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	state,err := r.State(ctx,id)
+	if err != nil{return err}
+	if !down(state){return servers.ErrRunning}
+
+	err = r.docker.send(ctx,"PUT",container(id)+"/archive?noOverwriteDirNonDir=1&path="+url.QueryEscape(workDir+"/"+folder),archive,nil)
+	if errors.Is(err,errMissing){return servers.ErrNoFolder}
+
+	return err
+}
+
+//залить файл
+//во времеенный файл раннера потом серву
+func (r *Runner) Put(ctx context.Context, id,path,hash string, file servers.Content) error{
+	if file.Size < 0 || file.Size > servers.MaxFile{return servers.ErrBadFile}
+
+	temp,err := os.CreateTemp(r.folders.Name(),"put")
+	if err != nil {return err}
+	defer func(){_ = temp.Close()}()
+	if err := os.Remove(temp.Name()); err != nil {return err}
+
+	sum := sha256.New()
+	archive := tar.NewWriter(temp)
+	header := tar.Header{Name:filepath.Base(path),Mode:0o644,Uid:player,Gid:player,Size:file.Size}
+
+	if err := archive.WriteHeader(&header); err != nil{return err}
+	if _,err := io.CopyN(io.MultiWriter(archive,sum),file,file.Size); err != nil{return err}
+	if hex.EncodeToString(sum.Sum(nil)) != hash{return servers.ErrBadFile}
+	if err := archive.Close(); err != nil{return err}
+	if _,err := temp.Seek(0,io.SeekStart); err != nil{return err}
+
+	return r.unpack(context.WithoutCancel(ctx),id,filepath.Dir(path),temp)
 }

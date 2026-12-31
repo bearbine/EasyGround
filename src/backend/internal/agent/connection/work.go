@@ -40,6 +40,8 @@ func (l *Link) take(ctx,line context.Context,text []byte,now time.Time){
 					l.stream(line,c)
 				case protocol.Get:
 					l.sendFile(line,c)
+				case protocol.Put:
+					l.answer(line,protocol.NewAnswer(c.ID,"",l.takeFile(line,c)))
 				default:
 					l.execute(ctx,c)
 				}
@@ -137,4 +139,18 @@ func (l *Link) sendFile(line context.Context,c protocol.Command){
 	defer func(){_ = file.Close()}()
 
 	l.post(line,"/files/"+c.ID,file)
+}
+
+//забираю файл
+//от панели
+func (l *Link) takeFile(line context.Context,c protocol.Command) error{
+	r,err := http.NewRequestWithContext(line,http.MethodGet,l.url+"/files/"+c.ID,nil)
+	if err != nil{return err}
+	response,err := l.http.Do(r)
+	if err != nil{return err}
+	defer func(){_ = response.Body.Close()}()
+	if response.StatusCode != http.StatusOK{return errors.New(response.Status)}
+	file := servers.Content{Reader:response.Body,Closer:response.Body,Size:response.ContentLength}
+
+	return l.runner.Put(line,c.Server,c.Path,c.Hash,file)
 }

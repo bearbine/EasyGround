@@ -278,7 +278,7 @@ func TestPanel(t *testing.T){
 		"server_command survival: op vova",
 		"server_stop survival",
 		"file_get survival: plugin.jar",
-		"file_get survival: mods", //файла нет, но попытка записана
+		"file_get survival: mods", 
 		"server_settings survival: paper.jar, java 21, 4 гб, ядер 2 -> survival: paper.jar, java 21, 8 гб, ядер 2",
 		"server_restart survival",
 		"user_disable panel-newcomer",

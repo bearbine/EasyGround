@@ -154,3 +154,9 @@ func (r *Runner) Get(ctx context.Context,id,path string)(servers.Content,error){
 
 	return servers.Content{Reader:file,Closer:file,Size:5},nil
 }
+
+//залить файл
+func (r *Runner) Put(ctx context.Context,id,path,hash string,file servers.Content) error{
+	_,err := io.Copy(io.Discard,file)
+	return err
+}

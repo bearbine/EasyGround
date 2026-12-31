@@ -32,9 +32,10 @@ const(
 	Console Do = "console" //смотреть консоль
 	List Do = "list" //че в папке
 	Get Do = "get"//скачать файл
+	Put Do = "put"//залить файл
 )
 
-const Version = 4//договор
+const Version = 5//договор
 //рукопожатие
 type Handshake struct{
 	Version int `json:"version"`
@@ -52,6 +53,7 @@ type Command struct{
 	Text string `json:"text,omitzero"` //ток для send
 	After int64 `json:"after,omitzero"` //ток для console
 	Path string `json:"path,omitzero"` // ток для list,get
+	Hash string `json:"hash,omitzero"` //ток для put
 }
 
 //агент отвечает
@@ -104,7 +106,14 @@ func (h Handshake) Check() error{
 //агент чекает команду
 func (c Command) Check() error{
 	if !number.MatchString(c.ID) || !serverID.MatchString(c.Server) || c.Until.IsZero(){return fmt.Errorf("%w: номер, сервер или срок",ErrBadMessage)}
-	if (c.Spec != nil) != (c.Do == Create) || (c.Port != 0) != (c.Do == Create) || (c.Text != "") != (c.Do == Send) || (c.Path != "") != (c.Do == List || c.Do == Get) || c.After < 0 || c.After > 0 && c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
+	if (c.Spec != nil) != (c.Do == Create) || 
+	(c.Port != 0) != (c.Do == Create) || 
+	(c.Text != "") != (c.Do == Send) || 
+	(c.Path != "") != (c.Do == List || c.Do == Get || c.Do == Put) || 
+	(c.Hash != "") != (c.Do == Put) || 
+	c.After < 0 || 
+	c.After > 0 &&
+	c.Do != Console{return fmt.Errorf("%w: не те данные для %q",ErrBadMessage,c.Do)}
 	
 	//если что я заметил что тут сломался форматирование немного
 	//пусть будет так
@@ -118,6 +127,8 @@ func (c Command) Check() error{
 		return err
 		case List,Get:
 		return servers.CheckPath(c.Path)
+		case Put:
+		return errors.Join(servers.CheckPath(c.Path),servers.CheckHash(c.Hash))
 		case Start,Stop,Delete,State,Console://данных нету
 		return nil
 	}

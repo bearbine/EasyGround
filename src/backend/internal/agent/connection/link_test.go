@@ -72,6 +72,12 @@ func (shortRunner) Get(context.Context,string,string)(servers.Content,error){
 	return servers.Content{Reader:file,Closer:file,Size:10},nil
 }
 
+//медленный юзер
+type slowReader struct{io.Reader}
+func (s slowReader) Read(p []byte)(int,error){time.Sleep(time.Minute); return s.Reader.Read(p)}
+
+var goodHash = strings.Repeat("a",64)
+
 const serverID = "22222222-2222-4222-8222-222222222222"
 //=============================================================
 
@@ -210,5 +216,30 @@ func TestLinkFile(t *testing.T){
 		if err != nil{t.Fatalf("файл: %v",err)}
 		defer func(){_ = file.Close()}()
 		if text,err := io.ReadAll(file); err == nil{t.Errorf("пришло %d из %d, а ошибки нет",len(text),file.Size)}
+	})
+}
+
+//раннер сверяет че пришло
+type putRunner struct{servers.Runner}
+func (putRunner) Put(_ context.Context,_,path,hash string,file servers.Content) error{
+	text,err := io.ReadAll(file)
+	if err != nil{return err}
+	if path != "mods/my.jar" || hash != goodHash || file.Size != int64(len(text)){return servers.ErrBadFile}
+
+	return nil
+}
+
+//файл от панели до раннера
+func TestLinkPut(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		hub := remote.NewHub()
+		connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),putRunner{})
+		put := func(size int64) error{
+			file := slowReader{strings.NewReader(strings.Repeat("x",5000))}
+			return hub.Runner("1").Put(t.Context(),serverID,"mods/my.jar",goodHash,servers.Content{Reader:file,Size:size})
+		}
+
+		if err := put(5000); err != nil{t.Errorf("целый файл: %v",err)}
+		if err := put(9000); err == nil{t.Error("пришло 5000 из 9000, а ошибки нет")}
 	})
 }

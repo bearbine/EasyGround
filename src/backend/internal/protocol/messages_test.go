@@ -45,6 +45,9 @@ func TestCommandCheck(t *testing.T){
 		{"path_outside",`"start"`,`"list","path":"../evil"`},
 		{"path_absolute",`"start"`,`"list","path":"/etc"`},
 		{"get_outside",`"start"`,`"get","path":"../evil"`},
+		{"put_outside",`"start"`,`"put","path":"../evil","hash":"`+strings.Repeat("a",64)+`"`},
+		//без хеша сверять не с чем
+		{"put_without_hash",`"start"`,`"put","path":"mods/my.jar"`},
 		//путь не для той команды
 		{"start_with_path",`"do"`,`"path":"mods","do"`},
 	}
@@ -63,6 +66,8 @@ func TestAnswerError(t *testing.T){
 			servers.ErrInvalidSpec,
 			servers.ErrNoFolder,
 			servers.ErrNoFile,
+			servers.ErrBadFile,
+			servers.ErrRunning,
 
 			ErrExpired,
 			ErrRepeated}{
@@ -80,9 +85,9 @@ func TestVersion(t *testing.T){
 	}
 	
 	want := strings.Join([]string{
-		"4:",//версия
+		"5:",//версия
 		"version now", //Handshake
-		"id until do server spec port text after path", //Command
+		"id until do server spec port text after path hash", //Command
 		"id state error reason files", //Answer
 		"n text", //Line
 	}," ")

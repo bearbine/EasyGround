@@ -9,6 +9,11 @@ import(
 	"net"
 	"net/http"
 	"archive/tar"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"log/slog"
+	"strings"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"	
 )
@@ -73,4 +78,49 @@ func TestGet(t *testing.T){
 	for _,name := range []string{"link","mods","pipe","нету"}{
 		if _,err := r.Get(t.Context(),"1",name); !errors.Is(err,servers.ErrNoFile){t.Errorf("%s: %v, хотя ErrNoFile",name,err)}
 	}
+}
+
+//пут в докер
+func TestPut(t *testing.T){
+	c,ctx,folder := openDocker(t),t.Context(),t.TempDir()
+	r,err := New("",0,folder,filepath.Join(t.TempDir(),"rules.json"),slog.New(slog.DiscardHandler))
+	if err != nil{t.Fatalf("раннер: %v",err)}
+	r.lock = func(context.Context,int) error{return nil}
+	r.docker,r.command = c,func(servers.Spec) []string{return []string{"bash","-c","mkdir world; echo мир > world/level.dat; read -r line"}}
+
+	const id = "00000000-0000-4000-8000-000000000002"
+	t.Cleanup(func(){
+		ctx := context.Background()
+		_ = c.ask(ctx,"DELETE",container(id)+"?force=1",nil,nil)
+		_ = r.remove(ctx,network(id))
+		_ = r.wipe(ctx,id)
+	})
+	//=====
+
+	//шлю text, а хеш от promised
+	put := func(path,text,promised string) error{
+		sum := sha256.Sum256([]byte(promised))
+		return r.Put(ctx,id,path,hex.EncodeToString(sum[:]),servers.Content{Reader:strings.NewReader(text),Size:int64(len(text))})
+	}
+	//че лежит на диске
+	check := func(path,want string){
+		t.Helper()
+		if text,err := os.ReadFile(filepath.Join(folder,id,"server",path)); err != nil || string(text) != want{t.Errorf("%s: %q %v, хотя %q",path,text,err,want)}
+	}
+
+	//=====
+	if err := r.Create(ctx,id,25662,servers.Spec{Jar:"a.jar",Java:21,Memory:4,Cores:2}); err != nil{t.Fatalf("создание: %v",err)}
+	if err := put("a.jar","старый","старый"); err != nil{t.Fatalf("первый файл: %v",err)}
+	if err := put("a.jar","злой","новый"); !errors.Is(err,servers.ErrBadFile){t.Errorf("подмена: %v, хотя ErrBadFile",err)}
+	check("a.jar","старый")
+	if err := put("a.jar","новый","новый"); err != nil{t.Errorf("замена: %v",err)}
+	check("a.jar","новый")
+	if err := put("нету/a.jar","1","1"); !errors.Is(err,servers.ErrNoFolder){t.Errorf("папки нет: %v, хотя ErrNoFolder",err)}
+	if err := r.Start(ctx,id); err != nil{t.Fatalf("запуск: %v",err)}
+	if err := put("a.jar","злой","злой"); !errors.Is(err,servers.ErrRunning){t.Errorf("включен: %v, хотя ErrRunning",err)}
+	check("a.jar","новый")
+	r.shutdown(ctx,id) //ждет пока выйдет
+
+	if err := put("world","1","1"); err == nil{t.Error("затер мир файлом")}
+	check("world/level.dat","мир\n")
 }

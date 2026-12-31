@@ -108,3 +108,16 @@ func (r Runner) Get(ctx context.Context,id,path string)(servers.Content,error){
 
 	return *w.file,nil
 }
+
+//залить файл
+//агент сам приходит
+func (r Runner) Put(ctx context.Context,id,path,hash string,file servers.Content) error{
+	wait,cancel := context.WithTimeout(ctx,answerTime)
+	defer cancel()
+
+	c := stamp(wait,protocol.Command{Do:protocol.Put,Server:id,Path:path,Hash:hash})
+	w := &waiter{hostID:r.hostID,answer:make(chan protocol.Answer,1),upload:&file}
+	_,err := r.hub.ask(ctx,c,w)
+
+	return err
+}

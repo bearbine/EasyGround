@@ -1,6 +1,6 @@
 package remote
 
-import(
+import (
 	"bufio"
 	"context"
 	"errors"
@@ -38,6 +38,7 @@ type waiter struct{
 	link context.Context //связь по которой послал
 	lines chan console.Line //ток у консоли
 	view context.Context //ток у консоли и файла, не = вьюер ушел
+	upload *servers.Content //ток у заливки
 	file *servers.Content //ток у файла
 }
 
@@ -179,4 +180,18 @@ func (h *Hub) File(hostID,id string,body io.Reader,size int64,hang func()) error
 	if w.view.Err() != nil || w.link.Err() != nil{return nil}
 
 	return err
+}
+
+//агент пришел за файлом
+func (h *Hub) Upload(hostID,id string)(servers.Content,error){
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	w := h.waiters[id]
+	if w == nil || w.hostID != hostID || w.upload == nil {return servers.Content{},ErrUnknown}
+	file := *w.upload
+	w.upload = nil
+
+	return file,nil
 }

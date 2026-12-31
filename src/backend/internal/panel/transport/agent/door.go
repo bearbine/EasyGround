@@ -69,7 +69,8 @@ func NewHandler(hub *remote.Hub,store HostStore,closing context.Context,logger *
 	mux.HandleFunc("POST /agent/{host}/alive",takeAlive(hub))//я живой
 	mux.HandleFunc("POST /agent/{host}/answers",takeAnswer(hub,logger))//ответы
 	mux.HandleFunc("POST /agent/{host}/streams/{id}",takeStream(hub,logger))//консоль
-	mux.HandleFunc("POST /agent/{host}/files/{id}",takeFile(hub,logger))//файл	
+	mux.HandleFunc("POST /agent/{host}/files/{id}",takeFile(hub,logger))//файл от агента POST
+	mux.HandleFunc("GET /agent/{host}/files/{id}",giveFile(hub,logger))//файл для агента GET
 
 	return mux
 }
@@ -141,5 +142,17 @@ func takeFile(hub *remote.Hub,logger *slog.Logger) http.HandlerFunc{
 		_ = control.SetWriteDeadline(time.Time{})
 		hang := func(){_ = control.SetReadDeadline(time.Now())}
 		finish(w,r,hub.File(r.PathValue("host"),r.PathValue("id"),r.Body,r.ContentLength,hang),logger)
+	}
+}
+
+//агент забирает файл
+func giveFile(hub *remote.Hub,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter, r *http.Request){
+		file,err := hub.Upload(r.PathValue("host"),r.PathValue("id"))
+		if err != nil{finish(w,r,err,logger); return}
+
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		w.Header().Set("Content-Length",strconv.FormatInt(file.Size,10))
+		if _,err := io.Copy(w,file); err != nil{logger.Warn("файл не дошел до агента","host",r.PathValue("host"),"error",err)}
 	}
 }
