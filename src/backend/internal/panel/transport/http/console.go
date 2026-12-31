@@ -49,7 +49,7 @@ func sendCommand(store ServerStore,watcher ServerWatcher,runner func(hostID stri
 //раннер отказал
 func runnerDenied(w http.ResponseWriter,r *http.Request,err error,logger *slog.Logger){
 	switch{
-	case errors.Is(err,servers.ErrNotRunning)://сервер выключен
+	case errors.Is(err,servers.ErrNotRunning),errors.Is(err,servers.ErrRunning)://выключен или наоборот работает
 		http.Error(w,err.Error(),http.StatusConflict)
 	case errors.Is(err,servers.ErrNotFound)://ни разу не запускали
 		http.Error(w,"сервер еще не создан на пк, нажми start",http.StatusConflict)
@@ -57,6 +57,8 @@ func runnerDenied(w http.ResponseWriter,r *http.Request,err error,logger *slog.L
 		http.Error(w,err.Error(),http.StatusServiceUnavailable)
 	case errors.Is(err,servers.ErrNoFolder),errors.Is(err,servers.ErrNoFile)://нет такой папки или файла
 		http.Error(w,err.Error(),http.StatusNotFound)
+	case errors.Is(err,servers.ErrBadFile)://хеш не СОШЕЛСЯ
+		http.Error(w,err.Error(),http.StatusBadRequest)
 	default:
 		logger.Error("раннер отказал","error",err,"request_id",RequestID(r.Context()))
 		http.Error(w,"не удалось связаться с сервером",http.StatusInternalServerError)

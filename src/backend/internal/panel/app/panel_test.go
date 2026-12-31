@@ -183,6 +183,14 @@ func TestPanel(t *testing.T){
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
 		}
 	}
+	//жду пока серв станет таким
+	wait := func(id,token,state string){
+		for range 50{
+			send("че с сервером","GET","/api/servers/"+id,token,"",200)
+			if strings.Contains(last,`"state":"`+state+`"`){break}
+			time.Sleep(100*time.Millisecond)
+		}
+	}
 
 	send("без токена","GET","/api/hosts","","",401)
 	send("чужой пароль","POST","/api/login","",`{"username":"panel-test","password":"wrong-password-123"}`,401)
@@ -227,13 +235,14 @@ func TestPanel(t *testing.T){
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
 	send("сервер по ID","GET","/api/servers/"+made.ID,admin,"",200)
 	if want := `"name":"survival","owner":"panel-newcomer","host":"pc panel-newcomer","port":25565,`; !strings.Contains(last,want){t.Fatalf("сервер: %s, хотя есть %s",last,want)}
+	hash := strings.Repeat("a",64)
+	upload := "/api/servers/"+made.ID+"/upload/"+hash+"/mods/my.jar"
+	wait(made.ID,admin,"stopped")
+	send("залить","PUT",upload,admin,"12345",204)
 	send("врубить","POST","/api/servers/"+made.ID+"/start",admin,"",202)
-	for range 50{
-		send("че с сервером","GET","/api/servers/"+made.ID,admin,"",200)
-		if strings.Contains(last,`"state":"starting"`){break}
-		time.Sleep(100*time.Millisecond)
-	}
+	wait(made.ID,admin,"starting")
 	if want := `"wanted":"running","state":"starting"`; !strings.Contains(last,want){t.Fatalf("после start: %s, хотя есть %s",last,want)}
+	send("залить пока грузится","PUT",upload,admin,"12345",409)
 	send("команда пока грузится","POST","/api/servers/"+made.ID+"/command",admin,`{"command":"op vova"}`,409)
 	send("stop в консоли","POST","/api/servers/"+made.ID+"/command",admin,`{"command":"/stop"}`,202)
 	send("после stop","GET","/api/servers/"+made.ID,admin,"",200)
@@ -274,7 +283,9 @@ func TestPanel(t *testing.T){
 		"user_create panel-newcomer",
 		"host_create pc panel-newcomer",
 		"server_create survival",
+		"file_put survival: mods/my.jar "+hash,
 		"server_start survival",
+		"file_put survival: mods/my.jar "+hash,
 		"server_command survival: op vova",
 		"server_stop survival",
 		"file_get survival: plugin.jar",

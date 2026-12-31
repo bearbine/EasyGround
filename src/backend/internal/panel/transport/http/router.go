@@ -48,6 +48,7 @@ func NewHandler(deps Deps) http.Handler{
 	mux.Handle("POST /api/servers/{id}/command",entered(requireJSON(sendCommand(deps.Servers,deps.Watcher,deps.Runner,deps.Logger))))//команда в консоль
 	mux.Handle("GET /api/servers/{id}/files/{path...}",entered(listFiles(deps.Servers,deps.Runner,deps.Logger)))//че в папке
 	mux.Handle("GET /api/servers/{id}/file/{path...}",entered(getFile(deps.Servers,deps.Runner,deps.Logger)))//скачать файл
+	mux.Handle("PUT /api/servers/{id}/upload/{hash}/{path...}",entered(putFile(deps.Servers,deps.Runner,deps.Logger)))//залить файл
 	//все остальное в /api/ только после входа
 	closed := http.NewServeMux()
 
