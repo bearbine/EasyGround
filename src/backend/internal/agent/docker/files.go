@@ -87,6 +87,8 @@ func (r *Runner) unpack(ctx context.Context, id,folder string, archive io.Reader
 //во времеенный файл раннера потом серву
 func (r *Runner) Put(ctx context.Context, id,path,hash string, file servers.Content) error{
 	if file.Size < 0 || file.Size > servers.MaxFile{return servers.ErrBadFile}
+	folder,name,err := r.existingFolder(id,path)
+	if err != nil{return err}
 
 	temp,err := os.CreateTemp(r.folders.Name(),"put")
 	if err != nil {return err}
@@ -95,15 +97,19 @@ func (r *Runner) Put(ctx context.Context, id,path,hash string, file servers.Cont
 
 	sum := sha256.New()
 	archive := tar.NewWriter(temp)
-	header := tar.Header{Name:filepath.Base(path),Mode:0o644,Uid:player,Gid:player,Size:file.Size,ModTime:time.Now()}
+	header := tar.Header{Name:name,Mode:0o644,Uid:player,Gid:player,Size:file.Size,ModTime:time.Now()}
 
+	for i,l := range name{
+		if l != '/'{continue}
+		if err := archive.WriteHeader(&tar.Header{Name:name[:i+1],Typeflag:tar.TypeDir,Mode:0o755,Uid:player,Gid:player,ModTime:time.Now()}); err != nil{return err}
+	}
 	if err := archive.WriteHeader(&header); err != nil{return err}
 	if _,err := io.CopyN(io.MultiWriter(archive,sum),file,file.Size); err != nil{return err}
 	if hex.EncodeToString(sum.Sum(nil)) != hash{return servers.ErrBadFile}
 	if err := archive.Close(); err != nil{return err}
 	if _,err := temp.Seek(0,io.SeekStart); err != nil{return err}
 
-	return r.unpack(context.WithoutCancel(ctx),id,filepath.Dir(path),temp)
+	return r.unpack(context.WithoutCancel(ctx),id,folder,temp)
 }
 
 //файл или папка 
@@ -123,4 +129,21 @@ func (r *Runner) DeleteFile(ctx context.Context, id,path string) error{
 	name := time.Now().Format(throwAt)+"_"+filepath.Base(path)
 
 	return r.sweep(ctx,id,"mv","-T",workDir+"/"+path,filepath.Join(dataDir,trash,name))
+}
+
+//какая папка уже есть
+//чего нет то создаю вместе с файлом
+func (r *Runner) existingFolder(id,path string)(folder,name string,err error){
+	home,err := r.home(id)
+	if err != nil{return "","",err}
+	defer func(){_ = home.Close()}()
+
+	folder = filepath.Dir(path)
+	for folder != "."{
+		if _,err := home.Lstat(folder); !errors.Is(err,os.ErrNotExist){break}
+		folder = filepath.Dir(folder)
+	}
+	name,err = filepath.Rel(folder,path)
+
+	return folder,name,err
 }

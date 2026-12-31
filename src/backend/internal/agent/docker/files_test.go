@@ -124,7 +124,8 @@ func TestFiles(t *testing.T){
 	check("a.jar","старый")
 	if err := put("a.jar","новый","новый"); err != nil{t.Errorf("замена: %v",err)}
 	check("a.jar","новый")
-	if err := put("нету/a.jar","1","1"); !errors.Is(err,servers.ErrNoFolder){t.Errorf("папки нет: %v, хотя ErrNoFolder",err)}
+	if err := put("mods/мои/a.jar","мод","мод"); err != nil{t.Errorf("папок нет: %v",err)}
+	check("mods/мои/a.jar","мод")
 	if err := r.Start(ctx,id); err != nil{t.Fatalf("запуск: %v",err)}
 	if err := put("a.jar","злой","злой"); !errors.Is(err,servers.ErrRunning){t.Errorf("включен: %v, хотя ErrRunning",err)}
 	check("a.jar","новый")
