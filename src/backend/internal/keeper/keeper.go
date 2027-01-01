@@ -1,18 +1,19 @@
 package keeper
 
-import(
+import (
 	"bytes"
 	"crypto/hmac"
+	"crypto/hpke"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
-	"log/slog"
 
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 var ErrNotNext = errors.New("это не продолжение аудита")
@@ -37,6 +38,7 @@ type Keeper struct{
 	path string
 	last *lastTwo
 	logger *slog.Logger
+	password hpke.PrivateKey //открывашка
 }
 
 //сходится ли старая запись
@@ -82,6 +84,7 @@ func New(folder string,logger *slog.Logger)(*Keeper,error){
 	keyPath := filepath.Join(folder,"audit.key")
 
 	var err error
+	if k.password,err = loadPasswordKey(folder); err != nil{return nil,err}
 	k.key,err = audit.LoadKey(keyPath)
 	if errors.Is(err,fs.ErrNotExist){
 		if k.key,err = audit.CreateKey(keyPath); err != nil{return nil,err}

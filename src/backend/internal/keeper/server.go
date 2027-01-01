@@ -15,8 +15,12 @@ type request struct{
 	Record audit.Record `json:"record"`
 	Prev []byte `json:"prev"`
 	MAC []byte `json:"mac"`
+	Device []byte `json:"device"` //ток для пароля
+	Sealed string `json:"sealed"` //ток для пароля
 }
 
+//запирашка
+func (k *Keeper) givePasswordKey(w http.ResponseWriter, _ *http.Request){_,_ = w.Write(k.PasswordKey())}
 //===========================================================
 
 //че умеет кипер
@@ -24,6 +28,8 @@ func NewHandler(k *Keeper) http.Handler{
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /audit/sign",k.signAudit)//подписать новую
 	mux.HandleFunc("POST /audit/check",k.checkAudit)//проверить старую
+	mux.HandleFunc("POST /password/key",k.givePasswordKey)//запирашка
+	mux.HandleFunc("POST /password/open",k.openPassword)//открывашка
 
 	return mux
 }
@@ -62,4 +68,14 @@ func (k *Keeper) signAudit(w http.ResponseWriter,r *http.Request){
 		return
 	}
 	_,_ = w.Write(mac)
+}
+
+//открывашка пасса
+func (k *Keeper) openPassword(w http.ResponseWriter, r *http.Request){
+	asked,ok := readRequest(w,r)
+	if !ok{return}
+	password,err := k.OpenPassword(asked.Device,asked.Sealed)
+	if err != nil{http.Error(w,err.Error(),http.StatusUnprocessableEntity);return}
+
+	_,_ = w.Write([]byte(password))
 }

@@ -1,17 +1,18 @@
 package keeper
 
-import(
+import (
 	"bytes"
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"time"
-	json "encoding/json/v2"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
@@ -21,6 +22,18 @@ const answerTime = 5*time.Second
 //связь с кипером
 type Client struct{http *http.Client}
 
+//запирашка
+func (c *Client) PasswordKey(ctx context.Context)([]byte,error){return c.ask(ctx,"password/key",request{})}
+
+//открывашка
+func (c *Client) OpenPassword(ctx context.Context,device []byte,sealed string)(string,error){
+	password,err := c.ask(ctx,"password/open",request{Device:device,Sealed:sealed})
+	return string(password),err
+}
+
+//подписать новую записьь
+func (c *Client) Sign(ctx context.Context,record audit.Record,prev []byte)([]byte,error){return c.ask(ctx,"audit/sign",request{Record:record,Prev:prev})}
+
 //=============================================
 
 //кипер в сокете
@@ -29,13 +42,10 @@ func NewClient(path string,uid int) *Client{
 	return &Client{http:&http.Client{Transport:&http.Transport{DialContext: dial},Timeout: answerTime}}
 }
 
-//подписать новую записьь
-func (c *Client) Sign(ctx context.Context,record audit.Record,prev []byte)([]byte,error){return c.ask(ctx,"sign",request{Record:record,Prev:prev})}
-
 //сходится ли старенькая зап
 //чекер
 func (c *Client) Check(ctx context.Context,record audit.Record, prev,mac []byte)(bool,error){
-	_,err := c.ask(ctx,"check",request{Record:record,Prev:prev,MAC:mac})
+	_,err := c.ask(ctx,"audit/check",request{Record:record,Prev:prev,MAC:mac})
 	if errors.Is(err,ErrNotNext){return false,nil}
 
 	return err == nil,err
@@ -46,7 +56,7 @@ func (c *Client) Check(ctx context.Context,record audit.Record, prev,mac []byte)
 func (c *Client) ask(ctx context.Context,what string, asked request)([]byte,error){
 	text,err := json.Marshal(asked)
 	if err != nil{return nil,err}
-	r,err := http.NewRequestWithContext(ctx,http.MethodPost,"http://keeper/audit/"+what,bytes.NewReader(text))
+	r,err := http.NewRequestWithContext(ctx,http.MethodPost,"http://keeper/"+what,bytes.NewReader(text))
 	if err != nil{return nil,err}
 	response,err := c.http.Do(r)
 	if err != nil{return nil,fmt.Errorf("кипер не отвечает: %w",err)}
@@ -55,7 +65,9 @@ func (c *Client) ask(ctx context.Context,what string, asked request)([]byte,erro
 	answer,err := io.ReadAll(io.LimitReader(response.Body,maxRequest))
 	if err != nil{return nil,fmt.Errorf("ответ кипера: %w",err)}
 	if response.StatusCode == http.StatusConflict{return nil,ErrNotNext}
+	if response.StatusCode == http.StatusUnprocessableEntity{return nil,auth.ErrSealed }
 	if response.StatusCode >= http.StatusBadRequest{return nil,fmt.Errorf("кипер отказал: %s",response.Status)}
 
 	return answer,nil
 }
+

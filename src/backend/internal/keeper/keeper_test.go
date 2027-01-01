@@ -14,6 +14,7 @@ import(
 	
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 //прошлое не переписать
@@ -69,5 +70,11 @@ func TestKeeperSocket(t *testing.T){
 	record.Target = "другой"
 	if ok,err := client.Check(t.Context(),record,nil,mac); err != nil || ok{t.Fatalf("подделка: %v %v",ok,err)}
 	if _,err := client.Sign(t.Context(),record,[]byte("чужая")); !errors.Is(err,ErrNotNext){t.Fatalf("прошлое: %v, хотя ErrNotNext",err)}
+	key,err := client.PasswordKey(t.Context())
+	if err != nil{t.Fatalf("ключ для паролей: %v",err)}
+	sealed,err := auth.SealPassword(key,[]byte("девайс"),"мой пароль")
+	if err != nil{t.Fatalf("запираю: %v",err)}
+	if got,err := client.OpenPassword(t.Context(),[]byte("девайс"),sealed); err != nil || got != "мой пароль"{t.Fatalf("пароль: %q %v",got,err)}
+	if _,err := client.OpenPassword(t.Context(),[]byte("вор"),sealed); !errors.Is(err,auth.ErrSealed){t.Fatalf("чужой девайс: %v, хотя ErrSealed",err)}
 	if _,err := NewClient(path,os.Getuid()+1).Sign(t.Context(),record,mac); !errors.Is(err,socket.ErrStranger){t.Fatalf("на сокете чужой: %v, хотя ErrStranger",err)}
 }

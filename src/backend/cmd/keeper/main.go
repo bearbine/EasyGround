@@ -1,6 +1,6 @@
 package main
 
-import(
+import (
 	"context"
 	"errors"
 	"flag"
@@ -14,6 +14,7 @@ import(
 
 	"github.com/bearbine/EasyGround/src/backend/internal/build"
 	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
@@ -40,7 +41,7 @@ func run() int{
 	server := &http.Server{Handler:keeper.NewHandler(k),ReadTimeout:5*time.Second,WriteTimeout:5*time.Second,IdleTimeout: time.Minute}
 	context.AfterFunc(ctx,func(){_ = server.Close()})
 
-	logger.Info("запуск","commit",build.Commit(),"socket",*path,"keys",*folder)
+	logger.Info("запуск","commit",build.Commit(),"socket",*path,"keys",*folder,"password_key",auth.Fingerprint(k.PasswordKey()))
 	if err := server.Serve(listener); !errors.Is(err,http.ErrServerClosed){logger.Error("кипер упал","error",err); return 1}
 	logger.Info("остановлен")
 
