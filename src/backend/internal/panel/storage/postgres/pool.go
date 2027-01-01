@@ -12,7 +12,7 @@ import (
 //===================================================
 // создаем пул и проверяем доступность постгре
 // если все пройшло норм то код обязан закрыть пулу
-func Open(ctx context.Context, connectionString string,auditKey []byte)(*pgxpool.Pool, error){
+func Open(ctx context.Context, connectionString string,signer AuditSigner)(*pgxpool.Pool, error){
 	config, err := pgxpool.ParseConfig(connectionString)
 	if err != nil {
 		// ошибка разбора может иметь в себе строку подключение с паролем
@@ -22,9 +22,9 @@ func Open(ctx context.Context, connectionString string,auditKey []byte)(*pgxpool
 	//начальное ограничение, потом буду менять но пока что остановлюсь на этом
 	config.MaxConns = 4
 
-	//ключ аудита лежит рядом с каждым подключением
+	//кто подписывает аудит лежит рядом с каждым подключением
 	config.AfterConnect = func(ctx context.Context,conn *pgx.Conn) error{
-		conn.PgConn().CustomData()[auditKeyName] = auditKey
+		conn.PgConn().CustomData()[auditSignerName] = signer
 		return nil
 	}
 

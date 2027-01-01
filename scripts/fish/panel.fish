@@ -6,6 +6,7 @@ set -l password (docker compose --env-file "$compose/.env" -f "$compose/compose.
 or exit 1
 
 set -lx DATABASE_URL "postgres://easyground_app:$password@127.0.0.1:5432/easyground?sslmode=disable"
-set -lx AUDIT_KEY_FILE "$HOME/.local/share/easyground/audit.key"
+set -lx KEEPER_SOCKET "$XDG_RUNTIME_DIR/easyground-keeper.sock"
+set -lx AUDIT_CHECKPOINT "$HOME/.local/share/easyground/audit.checkpoint"
 
 $root/bin/panel $argv

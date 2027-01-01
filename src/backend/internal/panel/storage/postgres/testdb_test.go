@@ -6,6 +6,7 @@ import(
 	"context"
 	"time"
 	"net/netip"
+	"bytes"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
@@ -20,6 +21,12 @@ var testKeyHash = auth.HashToken("test-device")
 
 //ключ аудита 
 var testAuditKey = []byte("kakzejazajebalsa-pisat-etot-kod-suka-nowyj-god-a-ja-puszy-kod")
+
+//подписывает без памяти
+//тесты чистят за собой аудит
+type testSigner struct{key []byte}
+func (s testSigner) Sign(_ context.Context,record audit.Record,prev []byte)([]byte,error){return record.MAC(s.key,prev),nil}
+func (s testSigner) Check(_ context.Context,record audit.Record,prev,mac []byte)(bool,error){return bytes.Equal(mac,record.MAC(s.key,prev)),nil}
 
 //=====================================
 // получаем строку подключение к тестдб 
@@ -44,7 +51,7 @@ func testDatabaseURL(t *testing.T, envName string)string{
 func openTestDB(t*testing.T, ctx context.Context, envName, wantUser string)*pgxpool.Pool{
 	t.Helper()
 
-	pool,err := Open(ctx, testDatabaseURL(t, envName),testAuditKey)
+	pool,err := Open(ctx, testDatabaseURL(t, envName),testSigner{testAuditKey})
 	if err != nil{t.Fatalf("подключение к тестовой: %v", err)}
 	t.Cleanup(pool.Close)
 

@@ -11,7 +11,6 @@ import(
 	"encoding/json"
 	"io"
 	"strings"
-	"bytes"
 	"errors"
 	"path/filepath"
 	"crypto/ecdsa"
@@ -28,6 +27,8 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/link"
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 )
 
 const(
@@ -107,7 +108,7 @@ func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, AuditKeyFile: filepath.Join(t.TempDir(),"audit.key")},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint")},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{
@@ -130,6 +131,22 @@ func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 	return "",""
 }
 
+//кипер
+func startKeeper(t *testing.T) string{
+	t.Helper()
+	folder := t.TempDir()
+	if _,err := audit.CreateKey(filepath.Join(folder,"audit.key")); err != nil{t.Fatalf("ключ: %v",err)}
+	logger,path := slog.New(slog.DiscardHandler),filepath.Join(folder,"keeper")
+	k,err := keeper.New(folder,logger)
+	if err != nil{t.Fatalf("кипер: %v",err)}
+	listener,err := socket.Listen(path,os.Getuid(),logger)
+	if err != nil{t.Fatalf("сокет кипера: %v",err)}
+	t.Cleanup(func(){_ = listener.Close()})
+	go func(){_ = http.Serve(listener,keeper.NewHandler(k))}() //#nosec G114
+	//не удалять а то сломается CI
+
+	return path
+}
 
 
 //настоящая панель с базой: вход, хост, обмен, выход
@@ -308,19 +325,3 @@ func TestPanel(t *testing.T){
 	if events != want{t.Fatalf("аудит:\n%s\nхотя:\n%s",events,want)}
 }
 
-//аудит не пустой, а ключ нет
-func TestOpenAuditKeyLost(t *testing.T){
-	adminPool := openPanelDB(t,"TEST_DATABASE_URL")
-	openPanelDB(t,"TEST_APP_DATABASE_URL")
-	cfg := config.Config{DatabaseURL:os.Getenv("TEST_APP_DATABASE_URL"),AuditKeyFile:filepath.Join(t.TempDir(),"audit.key")}
-
-	first,err := openAuditKey(t.Context(),cfg)
-	if err != nil{t.Fatalf("первый запуск: %v",err)}
-	second,err := openAuditKey(t.Context(),cfg)
-	if err != nil || !bytes.Equal(first,second){t.Fatalf("второй запуск: другой ключ, %v",err)}
-
-	if _,err := adminPool.Exec(t.Context(),"INSERT INTO public.audit_log (event, success, addr, mac) VALUES ('login', false, '192.0.2.70', sha256('test'))"); err != nil{t.Fatalf("запись: %v",err)}
-	t.Cleanup(func(){if _,err := adminPool.Exec(context.Background(),"DELETE FROM public.audit_log WHERE addr = '192.0.2.70'"); err != nil{t.Errorf("очистка: %v",err)}})
-	if err := os.Remove(cfg.AuditKeyFile); err != nil{t.Fatalf("удаление ключа: %v",err)}
-	if _,err := openAuditKey(t.Context(),cfg); !errors.Is(err,errAuditKeyLost){t.Fatalf("ключ пропал: %v, хотя errAuditKeyLost",err)}
-}

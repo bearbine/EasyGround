@@ -7,19 +7,22 @@ import (
 )
 //настройки панели
 type Config struct{
-	DatabaseURL string
-	AuditKeyFile string
+	DatabaseURL string //урл датабазы
+	KeeperSocket string //где кипер
+	AuditCheckpoint string //докуда аудит проверен
 }
 //=============================
 //читает настройки из окружения процесса
 func Load() (Config,error) {
 	cfg := Config{
 		DatabaseURL: os.Getenv("DATABASE_URL"),
-		AuditKeyFile: os.Getenv("AUDIT_KEY_FILE"),
+		KeeperSocket: os.Getenv("KEEPER_SOCKET"),
+		AuditCheckpoint: os.Getenv("AUDIT_CHECKPOINT"),
 	}
 
 	// не запускаем приложение с отсутствующей настройкой базы
 	if strings.TrimSpace(cfg.DatabaseURL) ==""{return Config{},errors.New("не задана переменная DATABASE_URL")}
+	if cfg.KeeperSocket == "" || cfg.AuditCheckpoint == ""{return Config{},errors.New("не заданы переменные KEEPER_SOCKET и AUDIT_CHECKPOINT")}
 	
 	return cfg,nil
 }

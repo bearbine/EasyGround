@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"sync"
 	"time"
+	"os"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
@@ -17,18 +17,18 @@ import (
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	agenttransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/agent"
 	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
+	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
 )
 
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
 func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *slog.Logger) error {
 	if err := errors.Join(checkAddr(addr),checkAddr(agentAddr)); err != nil{return err}
-	//ключ нужен до подключение
-	//без него ниче в аудите не будет
-	auditKey,err := openAuditKey(ctx,cfg)
-	if err != nil{return err}
+	//ключа у панели нет
+	//аудит подписывает кипер
+	signer := keeper.NewClient(cfg.KeeperSocket,os.Getuid())
 	//создаем пул и проверяем соединение до запуска сервера
-	pool, err := postgres.Open(ctx, cfg.DatabaseURL,auditKey)
+	pool, err := postgres.Open(ctx, cfg.DatabaseURL,signer)	
 	if err !=nil{return err}
 	defer pool.Close()
 	logger.Info("Подключение к PostgreSQL УСТАНОВЛЕНО")
@@ -48,8 +48,7 @@ func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *s
 		tasks.Wait()
 	}()
 	tasks.Go(func(){cleanSessions(tasksCtx,sessionStore,logger)})
-	checkpoint := filepath.Join(filepath.Dir(cfg.AuditKeyFile),"audit.checkpoint")
-	tasks.Go(func(){guardAudit(tasksCtx,auditStore,checkpoint,logger)})
+	tasks.Go(func(){guardAudit(tasksCtx,auditStore,cfg.AuditCheckpoint,logger)})
 	serverStore := postgres.NewServerStore(pool)
 	hub := remote.NewHub()
 	serverWatcher := watcher.New(serverStore,hub.Runner,logger)

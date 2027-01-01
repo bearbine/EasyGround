@@ -1,11 +1,12 @@
 package main
 
-import(
+import (
 	"context"
 	"fmt"
 	"os"
 	"time"
 
+	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
@@ -22,13 +23,11 @@ func runCheckAudit() int{
 
 	cfg,err := config.Load()
 	if err != nil{return fail(err)}
-	key,err := audit.LoadKey(cfg.AuditKeyFile)
-	if err != nil{return fail(err)}
 
 	ctx,cancel := context.WithTimeout(context.Background(),5*time.Minute)
 	defer cancel()
 
-	pool,err := postgres.Open(ctx,cfg.DatabaseURL,key)
+	pool,err := postgres.Open(ctx,cfg.DatabaseURL,keeper.NewClient(cfg.KeeperSocket,os.Getuid()))
 	if err != nil{return fail(err)}
 	defer pool.Close()
 

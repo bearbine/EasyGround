@@ -19,11 +19,18 @@ type AuditStore struct{pool *pgxpool.Pool}
 //использую уже открытый пул
 func NewAuditStore(pool *pgxpool.Pool) *AuditStore{return &AuditStore{pool:pool}}
 
+//кто подписывает аудит, ключ у него
+//keeper.Client
+type AuditSigner interface{
+	Sign(ctx context.Context,record audit.Record,prev []byte)([]byte,error)
+	Check(ctx context.Context,record audit.Record,prev,mac []byte)(bool,error)
+}
 //================================================
-const auditKeyName = "easyground_audit_key"//лежит тут ключ аудита
-const auditQueue = 1202 //номер очереди на запись, число любое может быть. ГЛАВНОЕ ТОЛЬКО ОДНО
+const auditSignerName = "easyground_audit_signer"//лежит тут кто подписывает
+const auditQueue = 1202//номер очереди на запись, число любое может быть. ГЛАВНОЕ ТОЛЬКО ОДНО
 
-var errNoAuditKey = errors.New("нет ключа аудита")
+var errNoAuditSigner = errors.New("аудит некому подписать")
+
 //========================
 
 //записывает одну попытку входа
@@ -63,18 +70,20 @@ func addAudit(ctx context.Context,tx pgx.Tx,actor audit.Actor,event audit.Event,
 
 //дописывает запись в конец чейна
 func appendAudit(ctx context.Context,tx pgx.Tx,record audit.Record) error{
-	key,_ := tx.Conn().PgConn().CustomData()[auditKeyName].([]byte)
-	if len(key) == 0{return errNoAuditKey}
+	signer,_ := tx.Conn().PgConn().CustomData()[auditSignerName].(AuditSigner)
+	if signer == nil{return errNoAuditSigner}
 	if _,err := tx.Exec(ctx,"SELECT pg_advisory_xact_lock($1)",auditQueue); err != nil{return err}
 
 	var prev []byte
 	err := tx.QueryRow(ctx,"SELECT now(), (SELECT mac FROM public.audit_log ORDER BY id DESC LIMIT 1)").Scan(&record.CreatedAt,&prev)
 	if err != nil{return err}
+	mac,err := signer.Sign(ctx,record,prev)
+	if err != nil{return err}
 
 	_,err = tx.Exec(ctx,`
 		INSERT INTO public.audit_log (event, success, username, addr, target, mac)
 		VALUES ($1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), $6)
-	`,string(record.Event),record.Success,record.Username,record.Addr,record.Target,record.MAC(key,prev))
+	`,string(record.Event),record.Success,record.Username,record.Addr,record.Target,mac)
 	return err
 }
 
@@ -92,8 +101,8 @@ func(s *AuditStore) Empty(ctx context.Context)(bool,error){
 func(s *AuditStore) Check(ctx context.Context,from audit.Point)(audit.Point,error){
 	last := from
 	err := pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
-		key,_ := tx.Conn().PgConn().CustomData()[auditKeyName].([]byte)
-		if len(key) == 0{return errNoAuditKey}
+		signer,_ := tx.Conn().PgConn().CustomData()[auditSignerName].(AuditSigner)
+		if signer == nil{return errNoAuditSigner}
 
 		if from.ID != 0{
 			var mac []byte
@@ -114,7 +123,9 @@ func(s *AuditStore) Check(ctx context.Context,from audit.Point)(audit.Point,erro
 		var mac []byte
 		var record audit.Record
 		_,err = pgx.ForEachRow(rows,[]any{&id,&record.CreatedAt,&record.Event,&record.Success,&record.Username,&record.Addr,&record.Target,&mac},func() error{
-			if !hmac.Equal(mac,record.MAC(key,last.MAC)){return fmt.Errorf("%w: не сходится запись %d",audit.ErrBroken,id)}
+			ok,err := signer.Check(ctx,record,last.MAC,mac)
+			if err != nil{return err}
+			if !ok{return fmt.Errorf("%w: не сходится запись %d",audit.ErrBroken,id)}
 			last = audit.Point{ID:id,MAC:mac}
 			return nil
 		})
