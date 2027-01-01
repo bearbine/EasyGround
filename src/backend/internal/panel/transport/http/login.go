@@ -91,7 +91,7 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 			
 			auditCtx,cancelAudit := context.WithTimeout(context.WithoutCancel(r.Context()),3*time.Second)
 			defer cancelAudit()
-			if err := journal.AddLogin(auditCtx,request.Username,addr,success); err != nil{fail("запись в аудит",err);return}
+			if err := journal.AddLogin(auditCtx,request.Username,addr,success); err != nil{limiter.Success(addr.String());fail("запись в аудит",err);return}
 			if !success{http.Error(w,auth.ErrInvalidLogin.Error(),http.StatusUnauthorized);return}
 			limiter.Success(addr.String())
 

@@ -164,16 +164,19 @@ func TestLoginReturnsAttempt(t *testing.T){
 	tests := []struct{
 		name string
 		err error
+		journalErr error
 		status int
 	}{
 		//вошгел с верным паролем
-		{"success",nil,http.StatusOK},
+		{"success",nil,nil,http.StatusOK},
 		//пароль не проверил клиент не виноват
-		{"busy",auth.ErrLoginBusy,http.StatusServiceUnavailable},
+		{"busy",auth.ErrLoginBusy,nil,http.StatusServiceUnavailable},
+		//кипер лежит, вход записать некому
+		{"keeper_off",nil,errors.New("кипер лежит"),http.StatusInternalServerError},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			handler := login(fakeLoginChecker{err:tt.err},&fakeSessionStore{},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+			handler := login(fakeLoginChecker{err:tt.err},&fakeSessionStore{},&fakeLoginJournal{err:tt.journalErr},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 			for i := range 10{if w:= sendLogin(handler); w.Code != tt.status{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,tt.status)}}
 		})
 	}
