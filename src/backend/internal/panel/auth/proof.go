@@ -20,6 +20,7 @@ type SignedRequest struct{
 	Method string
 	URL string //адрес без параметров после ?
 	Token string //короткий токен
+	Body []byte //внутренности
 }
 
 //что узнали из верной записки
@@ -27,6 +28,13 @@ type Proof struct{
 	KeyHash []byte //отпечаток ключа устройства
 	ID string //ид
 	IssuedAt time.Time //подпись
+	BodyHash string //хеш содержимого
+}
+
+//хеш содержимого
+func HashBody(body []byte) string{
+	hash := sha256.Sum256(body)
+	return proofEncoding.EncodeToString(hash[:])
 }
 
 //=======================================================
@@ -48,6 +56,7 @@ func CheckProof(text string,request SignedRequest,now time.Time)(Proof,error){
 		URL string `json:"htu"`
 		IssuedAt int64 `json:"iat"`
 		TokenHash string `json:"ath"`
+		BodyHash string `json:"body_hash"`
 	}
 	headerText,errHeader := proofEncoding.DecodeString(parts[0])
 	claimsText,errClaims := proofEncoding.DecodeString(parts[1])
@@ -70,5 +79,5 @@ func CheckProof(text string,request SignedRequest,now time.Time)(Proof,error){
 	fresh := now.Sub(issuedAt).Abs() <= proofWindow
 	if claims.ID == "" || claims.Method != request.Method || claims.URL != request.URL || claims.TokenHash != tokenHash  || !fresh {return Proof{},ErrInvalidProof}
 
-	return Proof{KeyHash:keyHash,ID:claims.ID,IssuedAt:issuedAt},nil
+	return Proof{KeyHash:keyHash,ID:claims.ID,IssuedAt: issuedAt,BodyHash:claims.BodyHash},nil
 }

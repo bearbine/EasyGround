@@ -80,7 +80,7 @@ func (c *Client) request(ctx context.Context, method,path,token string, content 
 	if err != nil{return nil,fmt.Errorf("подготовка запроса: %w",err)}
 
 	route,_,_ := strings.Cut(path,"?")
-	proof,err := auth.SignProof(c.key,auth.SignedRequest{Method:method,URL:c.url+route,Token:token},time.Now())
+	proof,err := auth.SignProof(c.key,auth.SignedRequest{Method:method,URL:c.url+route,Token:token,Body:content},time.Now())
 	if err != nil{return nil,fmt.Errorf("подпись запроса: %w",err)}
 	r.Header.Set("DPoP",proof)
 	r.Header.Set("Content-Type","application/json")

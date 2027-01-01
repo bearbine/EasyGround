@@ -23,8 +23,9 @@ func TestClientRenew(t *testing.T){
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 		token := strings.TrimPrefix(r.Header.Get("Authorization"),"DPoP ")
 		request := auth.SignedRequest{Method:r.Method,URL:"http://"+r.Host+r.URL.Path,Token:token}
-		if _,err := auth.CheckProof(r.Header.Get("DPoP"),request,time.Now()); err != nil{t.Errorf("%s: %v",r.URL.Path,err)}
 		body,_ := io.ReadAll(r.Body)
+		proof,err := auth.CheckProof(r.Header.Get("DPoP"), request,time.Now())
+		if err != nil || proof.BodyHash != auth.HashBody(body){t.Errorf("%s: %v, хеш %q",r.URL.Path,err,proof.BodyHash)}
 		calls <- r.URL.Path+" "+token+" "+string(body)
 		_,_ = io.WriteString(w,answers[r.URL.Path])
 	}))

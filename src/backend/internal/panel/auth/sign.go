@@ -20,7 +20,7 @@ func SignProof(key *ecdsa.PrivateKey,request SignedRequest,now time.Time)(string
 		"alg":"ES256",
 		"jwk":map[string]string{"kty":"EC","crv":"P-256","x":proofEncoding.EncodeToString(point[1:33]),"y":proofEncoding.EncodeToString(point[33:])},
 	})
-	claims := map[string]any{"jti":rand.Text(),"htm":request.Method,"htu":request.URL,"iat":now.Unix()}
+	claims := map[string]any{"jti":rand.Text(),"htm":request.Method,"htu":request.URL,"iat":now.Unix(),"body_hash":HashBody(request.Body)}
 	if request.Token != ""{claims["ath"] = proofEncoding.EncodeToString(HashToken(request.Token))}
 	body,errBody := json.Marshal(claims)
 	if err := errors.Join(errHeader,errBody); err != nil{return "",err}

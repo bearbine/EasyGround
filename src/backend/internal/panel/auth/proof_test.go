@@ -33,9 +33,9 @@ func TestCheckProof(t *testing.T){
 		now time.Time
 	}{
 		//записку от одного запроса приложили к другому
-		{"method",exampleProof,SignedRequest{"DELETE",good.URL,good.Token},signedAt},
-		{"url",exampleProof,SignedRequest{good.Method,"https://resource.example.org/other",good.Token},signedAt},
-		{"token",exampleProof,SignedRequest{good.Method,good.URL,"other-token"},signedAt},
+		{"method",exampleProof,SignedRequest{Method:"DELETE",URL:good.URL,Token:good.Token},signedAt},
+		{"url",exampleProof,SignedRequest{Method:good.Method,URL:"https://resource.example.org/other",Token:good.Token},signedAt},
+		{"token",exampleProof,SignedRequest{Method:good.Method,URL:good.URL,Token:"other-token"},signedAt},
 		//старая и из будущего
 		{"old",exampleProof,good,signedAt.Add(61*time.Second)},
 		{"future",exampleProof,good,signedAt.Add(-61*time.Second)},
