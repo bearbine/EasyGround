@@ -8,8 +8,12 @@ import(
 	"strings"
 	"testing"
 	"time"
-
+	"os"
+	"path/filepath"
+	"net/http"
+	
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
 //прошлое не переписать
@@ -43,4 +47,27 @@ func TestKeeperSign(t *testing.T){
 	if k,err = New(folder,logger); err != nil{t.Fatalf("второй запуск: %v",err)}
 	sign("после перезапуска","hacker",first,ErrNotNext)
 	if !k.Check(record("vova"),nil,first) || k.Check(record("hacker"),nil,first){t.Fatal("проверка старой записи врет")}
+}
+
+//через сокет доезд
+func TestKeeperSocket(t *testing.T){
+	folder,logger := t.TempDir(),slog.New(slog.DiscardHandler)
+	k,err := New(folder,logger)
+	if err != nil{t.Fatalf("кипер: %v",err)}
+	path := filepath.Join(folder,"keeper")
+	listener,err := socket.Listen(path,os.Getuid(),logger)
+	if err != nil{t.Fatalf("сокет: %v",err)}
+	server := &http.Server{Handler:NewHandler(k)}
+	go func(){_ = server.Serve(listener)}()
+	t.Cleanup(func(){_ = server.Close()})
+
+	client := NewClient(path,os.Getuid())
+	record := audit.Record{CreatedAt:time.Now(),Event:audit.FilePut,Success:true,Username:"вова",Addr:netip.MustParseAddr("192.0.2.1"),Target:"мир: a b.jar"}
+	mac,err := client.Sign(t.Context(),record,nil)
+	if err != nil || !bytes.Equal(mac,record.MAC(k.key,nil)){t.Fatalf("подпись: %x %v",mac,err)}
+	if ok,err := client.Check(t.Context(),record,nil,mac); err != nil || !ok{t.Fatalf("верная запись: %v %v",ok,err)}
+	record.Target = "другой"
+	if ok,err := client.Check(t.Context(),record,nil,mac); err != nil || ok{t.Fatalf("подделка: %v %v",ok,err)}
+	if _,err := client.Sign(t.Context(),record,[]byte("чужая")); !errors.Is(err,ErrNotNext){t.Fatalf("прошлое: %v, хотя ErrNotNext",err)}
+	if _,err := NewClient(path,os.Getuid()+1).Sign(t.Context(),record,mac); !errors.Is(err,socket.ErrStranger){t.Fatalf("на сокете чужой: %v, хотя ErrStranger",err)}
 }

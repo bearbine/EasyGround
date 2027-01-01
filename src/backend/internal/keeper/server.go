@@ -1,0 +1,65 @@
+package keeper
+
+import(
+	"errors"
+	"net/http"
+	json "encoding/json/v2"
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+)
+
+const maxRequest = 16<<10
+
+//че просит панель
+type request struct{
+	Record audit.Record `json:"record"`
+	Prev []byte `json:"prev"`
+	MAC []byte `json:"mac"`
+}
+
+//===========================================================
+
+//че умеет кипер
+func NewHandler(k *Keeper) http.Handler{
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /audit/sign",k.signAudit)//подписать новую
+	mux.HandleFunc("POST /audit/check",k.checkAudit)//проверить старую
+
+	return mux
+}
+
+//читаю че просят
+func readRequest(w http.ResponseWriter,r *http.Request)(request,bool){
+	var asked request
+	err := json.UnmarshalRead(http.MaxBytesReader(w,r.Body,maxRequest),&asked,json.RejectUnknownMembers(true))
+	if err != nil{http.Error(w,"непонятный запрос",http.StatusBadRequest);return request{},false}
+
+	return asked,true
+}
+
+//проверить старую запись
+func (k *Keeper) checkAudit(w http.ResponseWriter,r *http.Request){
+	asked,ok := readRequest(w,r)
+	if !ok{return}
+	if !k.Check(asked.Record,asked.Prev,asked.MAC){http.Error(w,"не сходится",http.StatusConflict);return}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+//подписать новую запись
+func (k *Keeper) signAudit(w http.ResponseWriter,r *http.Request){
+	asked,ok := readRequest(w,r)
+	if !ok{return}
+	mac,err := k.Sign(asked.Record,asked.Prev)
+	if errors.Is(err,ErrNotNext){
+		k.logger.Error("просят переписать аудит","event",asked.Record.Event,"username",asked.Record.Username)
+		http.Error(w,err.Error(),http.StatusConflict)
+		return
+	}
+	if err != nil{
+		k.logger.Error("аудит не подписан","error",err)
+		http.Error(w,"не удалось подписать",http.StatusInternalServerError)
+		return
+	}
+	_,_ = w.Write(mac)
+}

@@ -13,6 +13,7 @@ or exit 1
 go -C src/backend build -o ../../bin/ ./cmd/panel ./cmd/link ./cmd/runner ./cmd/client
 or exit 1
 
+window кипер bin/keeper
 window панель "fish scripts/fish/panel.fish"
 window линк bin/link
 window раннер "bin/runner -host $EASYGROUND_HOST"
