@@ -17,6 +17,7 @@ import(
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"cmp"
 	
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
@@ -158,17 +159,18 @@ func TestPanel(t *testing.T){
 	var proof string
 
 	replay := false//шлем старую слюну еще раз
+	hacked := ""//что доехало вместо бодички(body)
 
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
 		t.Helper()
-		r,err := http.NewRequestWithContext(t.Context(),method,url+path,strings.NewReader(body))
+		r,err := http.NewRequestWithContext(t.Context(),method,url+path,strings.NewReader(cmp.Or(hacked,body)))
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		r.Header.Set("Content-Type","application/json")
 		if token != ""{r.Header.Set("Authorization","DPoP "+token)}
 		if !replay{
 			route,_,_ := strings.Cut(path,"?")
-			proof,err = auth.SignProof(device,auth.SignedRequest{Method:method,URL:url+route,Token:token},time.Now())
+			proof,err = auth.SignProof(device,auth.SignedRequest{Method:method,URL:url+route,Token:token,Body:[]byte(body)},time.Now())
 			if err != nil{t.Fatalf("%s: подпись: %v",step,err)}
 		}
 		if proof != ""{r.Header.Set("DPoP",proof)}
@@ -210,6 +212,9 @@ func TestPanel(t *testing.T){
 	device = own
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)
+	hacked = `{"username":"panel-newcomer","role":"admin"}`
+	send("роль подменили по дороге","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"user"}`,400)
+	hacked = ""
 	send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)
 	send("выход","POST","/api/logout",tokens.Access,"",204)
 	send("хосты после выхода","GET","/api/hosts",tokens.Access,"",401)

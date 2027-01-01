@@ -8,7 +8,7 @@ import (
 	"log/slog"
 	json "encoding/json/v2"
 
-	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"	
 )
 
 //=============================
@@ -39,6 +39,7 @@ func readJSON(w http.ResponseWriter,r *http.Request,dst any)bool{
 		http.Error(w,"некоррект JSON",http.StatusBadRequest)
 		return false
 	}
+	if currentProof(r.Context()).BodyHash != auth.HashBody(body){http.Error(w,"содержимое запроса изменено по дороге",http.StatusBadRequest); return false}
 
 	return true
 }

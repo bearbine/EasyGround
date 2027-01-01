@@ -77,7 +77,7 @@ func TestChangePasswordThrottle(t *testing.T){
 		if i == 5{want = http.StatusTooManyRequests}
 		w := httptest.NewRecorder()
 
-		handler.ServeHTTP(w,httptest.NewRequest(http.MethodPost,"/api/password",strings.NewReader(`{"current_password":"old-password-123","new_password":"new-password-123"}`)))
+		handler.ServeHTTP(w,signed(httptest.NewRequest(http.MethodPost,"/api/password",strings.NewReader(`{"current_password":"old-password-123","new_password":"new-password-123"}`))))
 		if w.Code != want{t.Fatalf("попытка %d: статус %d, хотя %d",i+1,w.Code,want)}
 	}
 }

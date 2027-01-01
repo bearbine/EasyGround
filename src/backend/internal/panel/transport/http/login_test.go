@@ -187,7 +187,7 @@ func TestLoginClientGone(t *testing.T){
 	cancel()
 	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
 	
-	handler.ServeHTTP(httptest.NewRecorder(),r)
+	handler.ServeHTTP(httptest.NewRecorder(),signed(r))
 	if len(journal.records) != 1{t.Fatalf("записей в аудите: %d, хотя 1",len(journal.records))}
 }
 

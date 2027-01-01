@@ -5,23 +5,30 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"io"
 	"net/http"
-	"time"
 	"net/netip"
+	"time"
+	"errors"
+	"bytes"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
+
 //с которого идут запросы
 var testDevice,_ = ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
 
 //подпись запроса девайсом
 func signed(r *http.Request) *http.Request{
 	token,_ := headerToken(r)
-	text,err := auth.SignProof(testDevice,auth.SignedRequest{Method:r.Method,URL:r.URL.EscapedPath(),Token:token},time.Now())
-	if err != nil{panic(err)}
+	body,errBody := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	text,err := auth.SignProof(testDevice,auth.SignedRequest{Method:r.Method,URL:r.URL.EscapedPath(),Token:token,Body:body},time.Now())
+	if err := errors.Join(errBody,err); err != nil{panic(err)}
 	r.Header.Set("DPoP",text)
 
-	return r
+	//обработчик могут звать даж без requireProof
+	return r.WithContext(context.WithValue(r.Context(),proofKey{},auth.Proof{BodyHash:auth.HashBody(body)}))
 }
 
 //кражу проверяет TestPanel
