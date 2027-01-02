@@ -29,6 +29,7 @@ import(
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
 	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/client"
 )
 
 const(
@@ -177,8 +178,6 @@ func TestPanel(t *testing.T){
 	var tokens struct{
 		Access string `json:"access_token"`
 		Refresh string `json:"refresh_token"`
-		Password string `json:"password"`
-		User struct{ID string `json:"id"`} `json:"user"`
 	}
 
 	//последний ответ
@@ -219,7 +218,7 @@ func TestPanel(t *testing.T){
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		last = string(answer)
 		if response.StatusCode != status{t.Fatalf("%s: статус %d, хотя %d, ответ %s",step,response.StatusCode,status,answer)}
-		if path == "/api/login" && status == 200 || path == "/api/refresh" && status == 200 || status == 201 || strings.HasSuffix(path,"/password") && status == 200{
+		if path == "/api/login" && status == 200 || path == "/api/refresh" && status == 200{
 			if err := json.Unmarshal(answer,&tokens); err != nil{t.Fatalf("%s: разбор токенов: %v",step,err)}
 		}
 	}
@@ -255,10 +254,15 @@ func TestPanel(t *testing.T){
 	hacked = `{"username":"panel-newcomer","role":"admin"}`
 	send("роль подменили по дороге","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"user"}`,400)
 	hacked = ""
-	send("создание новичка","POST","/api/users",tokens.Access,`{"username":"panel-newcomer","role":"admin"}`,201)
+	console,errNew := client.New(strings.TrimPrefix(url,"http://"))
+	if errNew != nil{t.Fatalf("клиент: %v",errNew)}
+	console.TrustKey(lock.Key)
+	_,errLogin := console.Login(t.Context(),panelUser,panelPassword)
+	temp,errTemp := console.TempPassword(t.Context(),"/api/users",map[string]any{"username":panelNewcomer,"role":"admin"})
+	if err := errors.Join(errLogin,errTemp); err != nil{t.Fatalf("создание новичка: %v",err)}
 	send("выход","POST","/api/logout",tokens.Access,"",204)
 	send("хосты после выхода","GET","/api/hosts",tokens.Access,"",401)
-	temp,fresh := tokens.Password,tokens.Password+"-new"
+	fresh := temp+"-new"
 	send("вход с темповым","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
 	other := tokens.Access//первая сессия, смена должна ее закрыть
 	send("второй вход","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
@@ -268,7 +272,10 @@ func TestPanel(t *testing.T){
 	send("другая сессия","GET","/api/hosts",other,"",401)
 	send("вход со старым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,401)
 	send("вход с новым паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
-	newcomer,path := tokens.Access,"/api/users/"+tokens.User.ID
+	newcomer := tokens.Access
+	var newcomerID string
+	if err := adminPool.QueryRow(t.Context(),"SELECT id FROM public.users WHERE username = $1",panelNewcomer).Scan(&newcomerID); err != nil{t.Fatalf("ID новичка: %v",err)}
+	path := "/api/users/"+newcomerID
 	send("админ снова","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
 	admin := tokens.Access
 	var made struct{ID string `json:"id"`}
@@ -311,9 +318,10 @@ func TestPanel(t *testing.T){
 	send("включение","POST",path+"/enable",tokens.Access,"",204)
 	send("старый токен после включения","GET","/api/hosts",newcomer,"",401)
 	send("вход после включения","POST","/api/login","",`{"username":"panel-newcomer","password":"`+fresh+`"}`,200)
-	send("сброс пароля","POST",path+"/password",admin,"",200)
+	temp,errTemp = console.TempPassword(t.Context(),path+"/password",map[string]any{})
+	if errTemp != nil{t.Fatalf("сброс пароля: %v",errTemp)}
 	send("токен после сброса","GET","/api/hosts",tokens.Access,"",401)
-	send("вход с выданным паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+tokens.Password+`"}`,200)
+	send("вход с выданным паролем","POST","/api/login","",`{"username":"panel-newcomer","password":"`+temp+`"}`,200)
 	send("снова просит сменить","GET","/api/hosts",tokens.Access,"",403)
 	send("аудит с темповым","GET","/api/audit",tokens.Access,"",403)
 	send("аудит","GET","/api/audit?limit=5",admin,"",200)

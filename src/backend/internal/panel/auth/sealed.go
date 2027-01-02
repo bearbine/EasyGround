@@ -29,6 +29,9 @@ func Fingerprint(key []byte) string{
 	return fmt.Sprintf("%x %x %x %x %x %x",hash[0:2],hash[2:4],hash[4:6],hash[6:8],hash[8:10],hash[10:12])
 }
 
+//онетайм ключ
+func OneTimeKey()(hpke.PrivateKey,error){return passwordLock.GenerateKey()}
+
 //=========================================================
 
 //запора пароля открываемая кипером

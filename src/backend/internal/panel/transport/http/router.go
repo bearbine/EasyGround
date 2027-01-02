@@ -64,7 +64,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("POST /api/users",requireJSON(createUser(deps.Users,deps.Logger)))//создание учетки
 	closed.HandleFunc("POST /api/users/{id}/disable",setUserDisabled(deps.Users,deps.Logger,true))//отключение учетки
 	closed.HandleFunc("POST /api/users/{id}/enable",setUserDisabled(deps.Users,deps.Logger,false))//включение обратно
-	closed.HandleFunc("POST /api/users/{id}/password",resetPassword(deps.Users,deps.Logger))//темповый пароль вместо забытого
+	closed.HandleFunc("POST /api/users/{id}/password",requireJSON(resetPassword(deps.Users,deps.Logger)))//темповый пароль вместо забытого
 	closed.HandleFunc("DELETE /api/servers/{id}",pressServer(deps.Servers,deps.Watcher,deps.Logger,servers.WantDeleted))//удаление сервера
 	closed.HandleFunc("PUT /api/servers/{id}/settings",requireJSON(changeSettings(deps.Servers,deps.Logger)))//смена настроек сервера
 	closed.HandleFunc("GET /api/audit",listAudit(deps.Audit,deps.Logger))//просмотр аудита	

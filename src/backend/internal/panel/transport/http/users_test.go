@@ -1,16 +1,17 @@
 package httptransport
 
-import(
+import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"testing"
 	"time"
-	"encoding/json"
-	
+
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"	
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
 )
 
 //вместо базы
@@ -23,6 +24,10 @@ type fakeUserStore struct{
 	actorID string
 	disabled bool
 }
+
+//запирашка админа
+var tempKey,_ = auth.OneTimeKey()
+var tempField = `"key":"`+base64.StdEncoding.EncodeToString(tempKey.PublicKey().Bytes())+`"`
 
 func(s *fakeUserStore) List(ctx context.Context)([]users.User,error){return s.list,s.err}
 
@@ -49,6 +54,17 @@ func(s *fakeUserStore) ResetPassword(ctx context.Context,actor audit.Actor,userI
 	if s.err != nil{return s.err}
 	s.actorID,s.userID,s.hash = actor.ID,userID,passwordHash
 	return nil
+}
+
+//открываю темп пароль
+func openTemp(t *testing.T,sealed string) string{
+	t.Helper()
+	device,err := auth.DeviceHash(&testDevice.PublicKey)
+	if err != nil{t.Fatalf("отпечаток: %v",err)}
+	password,err := auth.OpenPassword(tempKey,device,sealed)
+	if err != nil{t.Fatalf("темповый пароль: %v",err)}
+
+	return password
 }
 
 //======================================================================================
@@ -86,12 +102,13 @@ func TestListUsers(t *testing.T){
 //создаю пароль, в базу уходит хеш саме от него
 func TestCreateUser(t *testing.T){
 	store := &fakeUserStore{}
-	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users",`{"username":"max","role":"user"}`)
+	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users",`{"username":"max","role":"user",`+tempField+`}`)
 	if w.Code != http.StatusCreated{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,http.StatusCreated,w.Body)}
 	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
 
 	var got createUserResponse
 	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
+	got.Password = openTemp(t,got.Password)
 	if got.User.Username != "max" || got.User.Role != users.RoleUser{t.Fatalf("учетка: %+v, хотя max и user",got.User)}
 	if err := auth.ValidatePassword(got.Password); err != nil{t.Fatalf("временный пароль не проходит наши же правила: %v",err)}
 	ok,err := auth.VerifyPassword(got.Password,store.hash)
@@ -116,7 +133,7 @@ func TestCreateUserFailure(t *testing.T){
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users",`{"username":"max","role":"user"}`)
+			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users",`{"username":"max","role":"user",`+tempField+`}`)
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
 		})
@@ -159,13 +176,14 @@ func TestSetUserDisabled(t *testing.T){
 //сброс пароля
 func TestResetPassword(t *testing.T){
 	store := &fakeUserStore{}
-	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users/user-1/password","")
+	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users/user-1/password",`{`+tempField+`}`)
 	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,http.StatusOK,w.Body)}
 	if cache := w.Header().Get("Cache-Control"); cache != "no-store"{t.Fatalf("Cache-Control: %q, хотя no-store",cache)}
 	if store.actorID != "admin-1" || store.userID != "user-1"{t.Fatalf("админ %q, юзер %q",store.actorID,store.userID)}
 
 	var got resetPasswordResponse
 	if err := json.Unmarshal(w.Body.Bytes(),&got); err != nil{t.Fatalf("разбор ответа: %v",err)}
+	got.Password = openTemp(t,got.Password)
 	if ok,err := auth.VerifyPassword(got.Password,store.hash); err != nil || !ok{t.Fatalf("хеш в базе не от этого пароля: %t, %v",ok,err)}
 }
 
@@ -186,9 +204,16 @@ func TestResetPasswordFailure(t *testing.T){
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users/user-1/password","")
+			w := sendAdmin(Deps{Users:&fakeUserStore{err:tt.err}},http.MethodPost,"/api/users/user-1/password",`{`+tempField+`}`)
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ %q, хотя %q",got,tt.body)}
 		})
 	}
+}
+
+//без ключа пароль не меняю
+func TestResetPasswordWithoutKey(t *testing.T){
+	store := &fakeUserStore{}
+	w := sendAdmin(Deps{Users:store},http.MethodPost,"/api/users/user-1/password","{}")
+	if w.Code != http.StatusBadRequest || store.hash != ""{t.Fatalf("статус %d, хеш %q",w.Code,store.hash)}
 }

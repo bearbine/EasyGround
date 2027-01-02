@@ -40,4 +40,16 @@ func (c *Client) ChangePassword(ctx context.Context,current,fresh string) error{
 	return c.Do(ctx,http.MethodPost,"/api/password",map[string]string{"current_password":sealedCurrent,"new_password":sealedFresh},nil)
 }
 
+//темповый пароль юзера
+//онетайм кей
+func (c *Client) TempPassword(ctx context.Context,path string,fields map[string]any)(string,error){
+	key,errKey := auth.OneTimeKey()
+	device,errDevice := auth.DeviceHash(&c.key.PublicKey)
+	if err := errors.Join(errKey,errDevice); err != nil{return "",err}
 
+	fields["key"] = key.PublicKey().Bytes()
+	var answer struct{Password string `json:"password"`}
+	if err := c.Do(ctx,http.MethodPost,path,fields,&answer); err != nil{return "",err}
+
+	return auth.OpenPassword(key,device,answer.Password)
+}

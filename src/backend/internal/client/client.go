@@ -43,7 +43,7 @@ type Client struct{
 
 //новый клиент с ключом
 func New(addr string)(*Client,error){
-	//ПАРОЛЬ ПОКА ИДЕТ БЕЗ ШИФРОВАНИЯ
+	//связь пока что без шифра, запирашка дял пароля уже есть
 	addrPort,err := netip.ParseAddrPort(addr)
 	if err != nil || !addrPort.Addr().IsLoopback(){return nil,fmt.Errorf("адрес %q: нужен этот пк, например 127.0.0.1:8080",addr)}
 	

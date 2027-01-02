@@ -98,9 +98,9 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 	case "users":
 		return showUsers(ctx,panel)
 	case "user-add":
-		return showPassword(ctx,panel,"/api/users",map[string]string{"username":words[1],"role":words[2]})
+		return showPassword(ctx,panel,"/api/users",map[string]any{"username":words[1],"role":words[2]})
 	case "reset":
-		return showPassword(ctx,panel,"/api/users/"+words[1]+"/password",nil)
+		return showPassword(ctx,panel,"/api/users/"+words[1]+"/password",map[string]any{})
 	case "disable","enable":
 		return panel.Do(ctx,http.MethodPost,"/api/users/"+words[1]+"/"+words[0],nil,nil)
 	case "password":
@@ -169,11 +169,11 @@ func showUsers(ctx context.Context,panel *client.Client) error{
 }
 
 //новая учетка или сброс
-func showPassword(ctx context.Context,panel *client.Client,path string,body any) error{
-	var answer struct{Password string `json:"password"`}
-	if err := panel.Do(ctx,http.MethodPost,path,body,&answer); err != nil{return err}
+func showPassword(ctx context.Context,panel *client.Client,path string,fields map[string]any) error{
+	password,err := panel.TempPassword(ctx,path,fields)
+	if err != nil{return err}
 
-	fmt.Println("темп пароль:",answer.Password)
+	fmt.Println("темп пароль:",password)
 	return nil
 }
 

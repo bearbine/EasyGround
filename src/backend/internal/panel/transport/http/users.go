@@ -27,6 +27,7 @@ type UserStore interface{
 type createUserRequest struct{
 	Username string `json:"username"`
 	Role users.Role `json:"role"`
+	Key []byte `json:"key"`
 }
 
 //новая учетка и ее пароль
@@ -47,6 +48,11 @@ type userResponse struct{
 //темп пароль ток один раз
 type resetPasswordResponse struct{
 	Password string `json:"password"`
+}
+
+//реквест на сброс
+type resetPasswordRequest struct{
+	Key []byte `json:"key"`//чем запереть темповый пароль
 }
 
 //==========================================================
@@ -80,6 +86,8 @@ func createUser(store UserStore,logger *slog.Logger) http.HandlerFunc{
 			http.Error(w,"не удалось создать пользователя",http.StatusInternalServerError)
 		}
 		password := rand.Text()//26 символов, подобрать нереально
+		sealed,err := auth.SealPassword(request.Key,currentProof(r.Context()).KeyHash,password)
+		if err != nil{http.Error(w,"нужен ключ для временного пароля",http.StatusBadRequest);return}
 		hash,err := auth.HashPassword(password)
 		if err != nil{fail("хеш временного пароля",err);return}
 
@@ -99,7 +107,7 @@ func createUser(store UserStore,logger *slog.Logger) http.HandlerFunc{
 			return
 		}
 		w.Header().Set("Cache-Control","no-store")
-		writeJSON(w,r,logger,http.StatusCreated,createUserResponse{userResponse(user),password})
+		writeJSON(w,r,logger,http.StatusCreated,createUserResponse{userResponse(user),sealed})
 	}
 }
 
@@ -129,12 +137,17 @@ func setUserDisabled(store UserStore,logger *slog.Logger,disabled bool) http.Han
 //выдача темп пароля вместо забытого
 func resetPassword(store UserStore,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
+		var request resetPasswordRequest
+		if !readJSON(w,r,&request){return}
+
 		fail := func(step string,err error){
 			logger.Error(step,"error",err,"request_id",RequestID(r.Context()))
 			http.Error(w,"не удалось сбросить пароль",http.StatusInternalServerError)
 		}
 		
 		password := rand.Text()//как при создании
+		sealed,err := auth.SealPassword(request.Key,currentProof(r.Context()).KeyHash,password)
+		if err != nil{http.Error(w,"нужен ключ для временного пароля",http.StatusBadRequest);return}
 		hash,err := auth.HashPassword(password)
 		if err != nil{fail("хеш временного пароля",err);return}
 
@@ -154,6 +167,6 @@ func resetPassword(store UserStore,logger *slog.Logger) http.HandlerFunc{
 			return
 		}
 		w.Header().Set("Cache-Control","no-store")
-		writeJSON(w,r,logger,http.StatusOK,resetPasswordResponse{password})
+		writeJSON(w,r,logger,http.StatusOK,resetPasswordResponse{sealed})
 	}
 }
