@@ -49,9 +49,11 @@ func Run(ctx context.Context,addr,path string,logger *slog.Logger) error{
 	addrPort,err := netip.ParseAddrPort(addr)
 	if err != nil || !addrPort.Addr().IsLoopback(){return fmt.Errorf("адрес %q: пока только этот пк",addr)}
 
-	server := &http.Server{Addr:addr,Handler:limit(logger,newHandler(path,logger)),ReadHeaderTimeout:5*time.Second,IdleTimeout:time.Minute}
+	server := &http.Server{Handler:limit(logger,newHandler(path,logger)),ReadHeaderTimeout:5*time.Second,IdleTimeout:time.Minute}
 	context.AfterFunc(ctx,func(){_ = server.Close()})
-	if err := server.ListenAndServe(); !errors.Is(err,http.ErrServerClosed){return err}
+	listener,err := net.Listen("tcp",addr)
+	if err != nil{return err}
+	if err := server.Serve(deadlineListener{listener,slowClient}); !errors.Is(err,http.ErrServerClosed){return err}
 
 	return nil
 }
