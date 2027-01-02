@@ -14,6 +14,7 @@ import(
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"
 	"github.com/bearbine/EasyGround/src/backend/internal/terminal"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 )
 
 const help = `
@@ -184,6 +185,10 @@ func changePassword(ctx context.Context,panel *client.Client) error{
 	repeat,errRepeat := terminal.ReadTerminalPassword("повтори новый: ")
 	if err := errors.Join(errCurrent,errFresh,errRepeat); err != nil{return err}
 	if fresh != repeat{return errors.New("пароли не совпадают")}
+
+	breached,err := auth.NewBreachChecker().IsBreached(ctx,fresh)
+	if err != nil{fmt.Println("база утечек не отвечает, пароль не проверен")}
+	if breached{return errors.New("этот пароль есть в утечках, выбери другой")}
 
 	return panel.ChangePassword(ctx,current,fresh)
 }

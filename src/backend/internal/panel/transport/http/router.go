@@ -16,7 +16,6 @@ type Deps struct{
 	LoginJournal LoginJournal//аудит входов
 	Sessions SessionStore //сесиии и токены
 	Users UserStore//учетки панели
-	Breaches BreachChecker//проверка утечек
 	Passwords PasswordOpener//кто открывает пароли
 	Audit AuditReader//чтение аудита
 	URL string//адрес панели, как его видит клиент	
@@ -36,7 +35,7 @@ func NewHandler(deps Deps) http.Handler{
 	mux.HandleFunc("POST /api/login",requireJSON(login(deps.LoginChecker,deps.Passwords,deps.Sessions,deps.LoginJournal,limiter,deps.Logger)))//вход и тормоз один на всю панель
 	mux.HandleFunc("POST /api/refresh",requireJSON(refresh(deps.Sessions,used,deps.LoginJournal,deps.Logger)))//обмен длинного токена на новую пару
 	mux.HandleFunc("POST /api/logout",logout(deps.Sessions,deps.Logger))//выход, тела у запроса нет
-	mux.Handle("POST /api/password",requireLogin(deps.Sessions,deps.Logger,requireJSON(changePassword(deps.LoginChecker,deps.Passwords,deps.Users,deps.Breaches,limiter,deps.Logger))))//смена своего пароля
+	mux.Handle("POST /api/password",requireLogin(deps.Sessions,deps.Logger,requireJSON(changePassword(deps.LoginChecker,deps.Passwords,deps.Users,limiter,deps.Logger))))//смена своего пароля
 	mux.HandleFunc("GET /api/key",givePasswordKey(deps.Passwords,deps.Logger))//запирашка для паролей
 
 	//это можно и обычному юзеру, видит он ток свое

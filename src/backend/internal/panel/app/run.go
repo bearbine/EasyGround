@@ -61,7 +61,6 @@ func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *s
 		LoginJournal:auditStore,
 		Sessions:sessionStore,
 		Users:userStore,
-		Breaches:auth.NewBreachChecker(),
 		Passwords:signer,
 		Audit:auditStore,
 		URL:"http://"+addr,
