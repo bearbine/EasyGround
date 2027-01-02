@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
@@ -54,6 +55,9 @@ func openPanelDB(t *testing.T,envName string) *pgxpool.Pool{
 	if name != "easyground_test"{t.Fatalf("нужна easyground_test, а не %s",name)}
 	return pool
 }
+
+//ключ киппера для раннера
+var commandKey ed25519.PublicKey
 //==================================
 
 //админ для входа
@@ -90,7 +94,7 @@ func startAgent(t *testing.T,agentAddr,hostID string){
 	go func(){_ = link.Run(t.Context(),runners,agentAddr,logger)}()
 
 	toLink := &http.Transport{DialContext:func(ctx context.Context,_,_ string)(net.Conn,error){return socket.Dial(ctx,path,os.Getuid())}}
-	go connection.New("link",hostID,fake.New(),toLink,logger).Run(t.Context())
+	go connection.New("link",hostID,commandKey,fake.New(),toLink,logger).Run(t.Context())
 }
 
 //свободный порт
@@ -108,12 +112,13 @@ func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 	t.Helper()
 	addr,agentAddr := freeAddr(t),freeAddr(t)
 	gate,door := filepath.Join(t.TempDir(),"gate"),filepath.Join(t.TempDir(),"door")
+	keeperPath := startKeeper(t)
 	go func(){_ = proxy.Run(t.Context(),addr,gate,slog.New(slog.DiscardHandler))}()
 	go func(){_ = proxy.Run(t.Context(),agentAddr,door,slog.New(slog.DiscardHandler))}()
 	
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint"),GateSocket: gate,DoorSocket: door},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL: databaseURL, KeeperSocket: keeperPath, AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint"),GateSocket: gate,DoorSocket: door},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{
@@ -149,6 +154,7 @@ func startKeeper(t *testing.T) string{
 	t.Cleanup(func(){_ = listener.Close()})
 	go func(){_ = http.Serve(listener,keeper.NewHandler(k))}() //#nosec G114
 	//не удалять а то сломается CI
+	commandKey = k.CommandKey()
 
 	return path
 }

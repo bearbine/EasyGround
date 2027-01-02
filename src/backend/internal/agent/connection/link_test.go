@@ -2,6 +2,7 @@ package connection
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	json "encoding/json/v2"
 	"errors"
@@ -79,6 +80,22 @@ func (s slowReader) Read(p []byte)(int,error){time.Sleep(time.Minute); return s.
 var goodHash = strings.Repeat("a",64)
 
 const serverID = "22222222-2222-4222-8222-222222222222"
+
+//подписывает вместо кипера
+type testKeeper struct{key ed25519.PrivateKey}
+func (k testKeeper) SignCommand(_ context.Context,host,call string,text []byte)([]byte,error){return ed25519.Sign(k.key,protocol.TextToSign(host,call,text)),nil}
+
+//строка как от панели
+func (k testKeeper) row(call string,message any) []byte{
+	text,_ := json.Marshal(message)
+	sign,_ := k.SignCommand(context.Background(),"1",call,text)
+	return append(protocol.AddSign(sign,text),'\n')
+}
+
+//наш кипер и злой
+var keeper = testKeeper{ed25519.NewKeyFromSeed([]byte(strings.Repeat("k",32)))}
+var evil = testKeeper{ed25519.NewKeyFromSeed([]byte(strings.Repeat("e",32)))}
+
 //=============================================================
 
 //коннект к панели через агента
@@ -88,7 +105,7 @@ func connect(t *testing.T,panel http.Handler,runner servers.Runner) *wire{
 	go func(){_ = server.Serve(w)}()
 	transport := &http.Transport{DialContext:w.dial}
 	ctx,stop := context.WithCancel(context.Background())
-	link := New("panel","1",runner,transport,slog.New(slog.DiscardHandler))
+	link := New("panel","1",keeper.key.Public().(ed25519.PublicKey),runner,transport,slog.New(slog.DiscardHandler))
 	var agent sync.WaitGroup
 	agent.Go(func(){link.Run(ctx)})
 
@@ -108,7 +125,7 @@ func connect(t *testing.T,panel http.Handler,runner servers.Runner) *wire{
 func TestLink(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		hub := remote.NewHub()
-		door := agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler))
+		door := agenttransport.NewHandler(hub,anyHost{},keeper,t.Context(),slog.New(slog.DiscardHandler))
 		var calls,streams atomic.Int32
 		network := connect(t,http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
 			if r.Method == http.MethodGet{calls.Add(1)}
@@ -162,7 +179,7 @@ func (r *slowRunner) Stop(ctx context.Context,_ string) error{
 func TestLinkWork(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		hub,slow := remote.NewHub(),&slowRunner{}
-		network := connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),slow)
+		network := connect(t,agenttransport.NewHandler(hub,anyHost{},keeper,t.Context(),slog.New(slog.DiscardHandler)),slow)
 		stop := func() error{return hub.Runner("1").Stop(t.Context(),serverID)}
 
 		var askers sync.WaitGroup
@@ -191,8 +208,7 @@ func TestLinkSilence(t *testing.T){
 			if r.Method != http.MethodGet{return}
 			if calls.Add(1) == 2{<-r.Context().Done();return}
 			for _,message := range []any{protocol.Handshake{Version:protocol.Version,Now:panelNow()},stop,stop}{
-				text,_ := json.Marshal(message)
-				_,_ = w.Write(append(text,'\n'))
+				_,_ = w.Write(keeper.row(r.Header.Get(protocol.CallHeader),message))
 			}
 			_ = http.NewResponseController(w).Flush()
 			<-r.Context().Done()
@@ -211,7 +227,7 @@ func TestLinkSilence(t *testing.T){
 func TestLinkFile(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		hub := remote.NewHub()
-		connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),shortRunner{})
+		connect(t,agenttransport.NewHandler(hub,anyHost{},keeper,t.Context(),slog.New(slog.DiscardHandler)),shortRunner{})
 		file,err := hub.Runner("1").Get(t.Context(),serverID,"world.zip")
 		if err != nil{t.Fatalf("файл: %v",err)}
 		defer func(){_ = file.Close()}()
@@ -233,7 +249,7 @@ func (putRunner) Put(_ context.Context,_,path,hash string,file servers.Content) 
 func TestLinkPut(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		hub := remote.NewHub()
-		connect(t,agenttransport.NewHandler(hub,anyHost{},t.Context(),slog.New(slog.DiscardHandler)),putRunner{})
+		connect(t,agenttransport.NewHandler(hub,anyHost{},keeper,t.Context(),slog.New(slog.DiscardHandler)),putRunner{})
 		put := func(size int64) error{
 			file := slowReader{strings.NewReader(strings.Repeat("x",5000))}
 			return hub.Runner("1").Put(t.Context(),serverID,"mods/my.jar",goodHash,servers.Content{Reader:file,Size:size})
@@ -241,5 +257,37 @@ func TestLinkPut(t *testing.T){
 
 		if err := put(5000); err != nil{t.Errorf("целый файл: %v",err)}
 		if err := put(9000); err == nil{t.Error("пришло 5000 из 9000, а ошибки нет")}
+	})
+}
+
+//злая дверь
+//мне в последнее время так понравилось слово злой)
+//1 подписала сама
+//2 прислала с прошлого кола
+//3 чистая
+func TestLinkForged(t *testing.T){
+	synctest.Test(t,func(t *testing.T){
+		var calls atomic.Int32
+		slow := &slowRunner{}
+		connect(t,http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+			if r.Method != http.MethodGet{return}
+			call := r.Header.Get(protocol.CallHeader)
+			stop := protocol.Command{ID:rand.Text(),Until:time.Now().Add(10*time.Second),Do:protocol.Stop,Server:serverID}
+			_,_ = w.Write(keeper.row(call,protocol.Handshake{Version:protocol.Version,Now:time.Now()}))
+			switch calls.Add(1){
+			case 1:
+				_,_ = w.Write(evil.row(call,stop))
+			case 2:
+				_,_ = w.Write(keeper.row("прошлый",stop))
+			case 3:
+				_,_ = w.Write(keeper.row(call,stop))
+			}
+			_ = http.NewResponseController(w).Flush()
+			<-r.Context().Done()
+		}),slow)
+
+		time.Sleep(time.Minute)
+		if calls.Load() < 3{t.Fatalf("звонков %d, хотя 3",calls.Load())}
+		if slow.done.Load() != 1{t.Errorf("сделал %d, хотя честная одна",slow.done.Load())}
 	})
 }

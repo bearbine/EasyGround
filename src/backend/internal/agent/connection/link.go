@@ -1,8 +1,9 @@
 package connection
 
-import(
+import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import(
 	"strconv"
 	"strings"
 	"time"
+	"crypto/rand"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/commands"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
@@ -28,6 +30,8 @@ const(
 //телефон
 type Link struct{
 	url string //дверь
+	hostID string //пк
+	keeper ed25519.PublicKey //чья подпись на командах
 	runner servers.Runner //кто делает
 	http *http.Client
 	inbox *commands.Inbox
@@ -38,10 +42,10 @@ type Link struct{
 //============================================================================
 
 //новый телефон
-func New(addr,hostID string,runner servers.Runner,transport http.RoundTripper,logger *slog.Logger) *Link{
+func New(addr,hostID string,keeper ed25519.PublicKey,runner servers.Runner,transport http.RoundTripper,logger *slog.Logger) *Link{
 	client := &http.Client{Transport:transport,CheckRedirect:func(*http.Request,[]*http.Request) error{return http.ErrUseLastResponse}}
 
-	return &Link{url:"http://"+addr+"/agent/"+hostID,runner:runner,http:client,inbox:commands.NewInbox(),slots:make(chan struct{},maxWork),logger:logger}
+	return &Link{url:"http://"+addr+"/agent/"+hostID,hostID:hostID,keeper:keeper,runner:runner,http:client,inbox:commands.NewInbox(),slots:make(chan struct{},maxWork),logger:logger}
 }
 
 //звоню пока агента не выключат
@@ -74,6 +78,8 @@ func (l *Link) call(ctx context.Context) error{
 	r,err := http.NewRequestWithContext(line,http.MethodGet,l.url+"/commands",nil)
 	if err != nil{return err}
 	r.Header.Set(protocol.VersionHeader,strconv.Itoa(protocol.Version))
+	call := rand.Text()
+	r.Header.Set(protocol.CallHeader,call)
 	response,err := l.http.Do(r)
 	if err != nil{return err}
 	defer func(){_ = response.Body.Close()}()
@@ -83,17 +89,23 @@ func (l *Link) call(ctx context.Context) error{
 	}
 
 	rows := bufio.NewScanner(response.Body)
-	rows.Buffer(nil,protocol.MaxMessage)
+	rows.Buffer(nil,2*protocol.MaxMessage)//с подписью
 	if !rows.Scan(){return errors.New("панель не поздоровалась")}
+	text,err := protocol.CheckSign(l.keeper,l.hostID,call,rows.Bytes())
+	if err != nil{return err}
+
 	var handshake protocol.Handshake
-	if err := protocol.Read(rows.Bytes(),&handshake); err != nil{return err}
+	if err := protocol.Read(text,&handshake); err != nil{return err}
 	heard := time.Now()
 	l.logger.Info("панель на связи")
 	go l.sayAlive(line)
 
 	for rows.Scan(){
 		quiet.Reset(silence)
-		if len(rows.Bytes()) > 0{l.take(ctx,line,rows.Bytes(),handshake.Now.Add(time.Since(heard)))}
+		if len(rows.Bytes()) == 0{continue}
+		text,err := protocol.CheckSign(l.keeper,l.hostID,call,rows.Bytes())
+		if err != nil{return err}
+		l.take(ctx,line,text,handshake.Now.Add(time.Since(heard)))
 	}
 	return errors.Join(errors.New("связь кончилась"),rows.Err())
 }

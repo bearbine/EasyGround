@@ -86,7 +86,7 @@ func TestVersion(t *testing.T){
 	}
 	
 	want := strings.Join([]string{
-		"6:",//версия
+		"7:",//версия
 		"version now", //Handshake
 		"id until do server spec port text after path hash", //Command
 		"id state error reason files", //Answer

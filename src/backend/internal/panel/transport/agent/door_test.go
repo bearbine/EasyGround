@@ -1,15 +1,16 @@
 package agenttransport
 
-import(
+import (
 	"bufio"
 	"context"
+	"crypto/ed25519"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
-	"strconv"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers"
@@ -23,13 +24,18 @@ func (oneHost) Get(_ context.Context,id string)(hosts.Host,error){
 	return hosts.Host{ID:id},nil
 }
 
+//подписывает вместо кипера
+var testKey = ed25519.NewKeyFromSeed(make([]byte,32))
+type testSigner struct{}
+func(testSigner) SignCommand(_ context.Context,host,call string,text []byte)([]byte,error){return ed25519.Sign(testKey,protocol.TextToSign(host,call,text)),nil}
+
 //========================================================
 
 func TestDoor(t *testing.T){
 	hub := remote.NewHub()
 	closing,closePanel := context.WithCancel(t.Context())
 	defer closePanel()
-	panel := httptest.NewServer(NewHandler(hub,oneHost{},closing,slog.New(slog.DiscardHandler)))
+	panel := httptest.NewServer(NewHandler(hub,oneHost{},testSigner{},closing,slog.New(slog.DiscardHandler)))
 	defer panel.Close()
 
 	ctx,cancel := context.WithTimeout(t.Context(),5*time.Second)
@@ -50,9 +56,7 @@ func TestDoor(t *testing.T){
 	ask("незнакомый пк",404,"GET","/agent/2/commands",strconv.Itoa(protocol.Version),"")
 
 	rows := bufio.NewScanner(ask("свой пк",200,"GET","/agent/1/commands",strconv.Itoa(protocol.Version),"").Body)
-	var handshake protocol.Handshake
-	rows.Scan()
-	if err := protocol.Read(rows.Bytes(),&handshake); err != nil{t.Fatal(err)}
+	readRow(t,rows,&protocol.Handshake{})
 
 	state := make(chan servers.State,1)
 	go func(){
@@ -60,8 +64,7 @@ func TestDoor(t *testing.T){
 		state <- got
 	}()
 	var command protocol.Command
-	rows.Scan()
-	if err := protocol.Read(rows.Bytes(),&command); err != nil{t.Fatal(err)}
+	readRow(t,rows,&command)
 
 	answer := `{"id":"`+command.ID+`","state":"running"}`
 	ask("кривой ответ",400,"POST","/agent/1/answers","",answer+"}")
@@ -73,4 +76,13 @@ func TestDoor(t *testing.T){
 
 	closePanel()
 	if rows.Scan() || rows.Err() != nil{t.Errorf("панель выключили, а связь висит: %v",rows.Err())}
+}
+
+//читаю строку от панели
+func readRow(t *testing.T,rows *bufio.Scanner,message interface{Check() error}){
+	t.Helper()
+	rows.Scan()
+	text,err := protocol.CheckSign(testKey.Public().(ed25519.PublicKey),"1","",rows.Bytes())
+	if err == nil{err = protocol.Read(text,message)}
+	if err != nil{t.Fatalf("строка от панели: %v",err)}
 }

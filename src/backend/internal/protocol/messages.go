@@ -36,7 +36,7 @@ const(
 	DeleteFile Do = "delete_file"//файл в корзину
 )
 
-const Version = 6//договор
+const Version = 7//договор
 
 //рукопожатие
 type Handshake struct{

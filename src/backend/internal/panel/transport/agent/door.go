@@ -24,6 +24,10 @@ const(
 
 type HostStore interface{Get(ctx context.Context,id string)(hosts.Host,error)}
 
+//подписывает команды
+//keeper.Client
+type CommandSigner interface{SignCommand(ctx context.Context, host,call string, text []byte)([]byte,error)}
+
 var refused spamlog.Log
 //===================================================
 
@@ -66,9 +70,9 @@ func finish(w http.ResponseWriter,r *http.Request,err error,logger *slog.Logger)
 }
 
 //дверь для агентов
-func NewHandler(hub *remote.Hub,store HostStore,closing context.Context,logger *slog.Logger) http.Handler{
+func NewHandler(hub *remote.Hub,store HostStore,signer CommandSigner,closing context.Context,logger *slog.Logger) http.Handler{
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /agent/{host}/commands",sendCommands(hub,store,closing,logger))//команды агенту
+	mux.HandleFunc("GET /agent/{host}/commands",sendCommands(hub,store,signer,closing,logger))//команды агенту
 	mux.HandleFunc("POST /agent/{host}/alive",takeAlive(hub))//я живой
 	mux.HandleFunc("POST /agent/{host}/answers",takeAnswer(hub,logger))//ответы
 	mux.HandleFunc("POST /agent/{host}/streams/{id}",takeStream(hub,logger))//консоль
@@ -79,7 +83,7 @@ func NewHandler(hub *remote.Hub,store HostStore,closing context.Context,logger *
 }
 
 //агент позвонил, держу ответ открытым и шлю строки
-func sendCommands(hub *remote.Hub,store HostStore,closing context.Context,logger *slog.Logger) http.HandlerFunc{
+func sendCommands(hub *remote.Hub,store HostStore,signer CommandSigner,closing context.Context,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter,r *http.Request){
 		hostID := r.PathValue("host")
 		if !welcome(w,r,store,logger){return}
@@ -94,7 +98,15 @@ func sendCommands(hub *remote.Hub,store HostStore,closing context.Context,logger
 		tick := time.NewTicker(aliveEvery)
 		defer tick.Stop()
 
-		text,err := json.Marshal(protocol.Handshake{Version:protocol.Version,Now:time.Now()})
+		signed := func(message any)([]byte,error){
+			text,err := json.Marshal(message)
+			if err != nil{return nil,err}
+			sign,err := signer.SignCommand(r.Context(),hostID,r.Header.Get(protocol.CallHeader),text)
+
+			return protocol.AddSign(sign,text),err
+		}
+		text,err := signed(protocol.Handshake{Version: protocol.Version,Now: time.Now()})
+
 		for err == nil{
 			_ = control.SetWriteDeadline(time.Now().Add(slowAgent))
 			if _,err := w.Write(append(text,'\n')); err != nil{return}
@@ -102,7 +114,7 @@ func sendCommands(hub *remote.Hub,store HostStore,closing context.Context,logger
 
 			select{
 			case command := <-commands:
-				text,err = json.Marshal(command)
+				text,err = signed(command)
 			case <-tick.C:
 				text = nil
 			case <-alive.Done():

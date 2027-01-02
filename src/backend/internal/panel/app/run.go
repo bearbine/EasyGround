@@ -81,7 +81,7 @@ func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger
 	doors := []*http.Server{
 		newServer("",fromGate(handler)),//клиентс
 
-		newServer("",agenttransport.NewHandler(hub,hostStore,ctx,logger)),//пк
+		newServer("",agenttransport.NewHandler(hub,hostStore,signer,ctx,logger)),//пк
 	}
 	serverErr := make(chan error,len(doors))
 	

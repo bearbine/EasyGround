@@ -18,7 +18,7 @@ window панель "fish scripts/fish/panel.fish"
 window гейт bin/gate
 window дверь bin/door
 window линк bin/link
-window раннер "bin/runner -host $EASYGROUND_HOST"
+window раннер "bin/runner -host $EASYGROUND_HOST -keeper $EASYGROUND_KEEPER"
 #жду пока панель ответит
 #потому что иногда клиент спешит и вылетает потому что панель не успела инит сделать
 curl -sf --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
