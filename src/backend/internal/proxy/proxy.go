@@ -1,6 +1,6 @@
 package proxy
 
-import(
+import (
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +14,7 @@ import(
 	"time"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/socket"
+	"github.com/bearbine/EasyGround/src/backend/internal/spamlog"
 )
 
 //аддр клиента для босса
@@ -25,6 +26,7 @@ const AddrHeader = "X-Client-Addr"
 //дописываю адрес клиента
 //босс бтв не видит
 func newHandler(path string, logger *slog.Logger) http.Handler{
+	var silent spamlog.Log
 	boss := &url.URL{Scheme:"http",Host:"boss"}
 	dial := func(ctx context.Context,_,_ string)(net.Conn,error){return socket.Dial(ctx,path,os.Getuid())}
 
@@ -35,7 +37,8 @@ func newHandler(path string, logger *slog.Logger) http.Handler{
 			r.Out.Header.Set(AddrHeader,r.In.RemoteAddr)
 		},
 		ErrorHandler:func(w http.ResponseWriter,r *http.Request,err error){
-			logger.Warn("босс не ответил","error",err)
+			if errors.Is(err,context.Canceled){return}
+			silent.Warn(logger,"босс не ответил","error",err)
 			http.Error(w,"панель не отвечает",http.StatusBadGateway)
 		},
 	}
@@ -46,7 +49,7 @@ func Run(ctx context.Context,addr,path string,logger *slog.Logger) error{
 	addrPort,err := netip.ParseAddrPort(addr)
 	if err != nil || !addrPort.Addr().IsLoopback(){return fmt.Errorf("адрес %q: пока только этот пк",addr)}
 
-	server := &http.Server{Addr:addr,Handler:newHandler(path,logger),ReadHeaderTimeout:5*time.Second,IdleTimeout:time.Minute}
+	server := &http.Server{Addr:addr,Handler:limit(logger,newHandler(path,logger)),ReadHeaderTimeout:5*time.Second,IdleTimeout:time.Minute}
 	context.AfterFunc(ctx,func(){_ = server.Close()})
 	if err := server.ListenAndServe(); !errors.Is(err,http.ErrServerClosed){return err}
 

@@ -1,7 +1,8 @@
 package agenttransport
 
-import(
+import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -9,11 +10,11 @@ import(
 	"net/http"
 	"strconv"
 	"time"
-	json "encoding/json/v2"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/remote"
 	"github.com/bearbine/EasyGround/src/backend/internal/protocol"
+	"github.com/bearbine/EasyGround/src/backend/internal/spamlog"
 )
 
 const(
@@ -22,6 +23,8 @@ const(
 )
 
 type HostStore interface{Get(ctx context.Context,id string)(hosts.Host,error)}
+
+var refused spamlog.Log
 //===================================================
 
 //агент сказал что живой
@@ -58,7 +61,7 @@ func takeStream(hub *remote.Hub,logger *slog.Logger) http.HandlerFunc{
 //что не так пишу ток себе в лог
 func finish(w http.ResponseWriter,r *http.Request,err error,logger *slog.Logger){
 	if err == nil{w.WriteHeader(http.StatusNoContent);return}
-	logger.Warn("запрос агента не принят","host",r.PathValue("host"),"error",err)
+	refused.Warn(logger,"запрос агента не принят","host",r.PathValue("host"),"error",err)
 	http.Error(w,"не принято",http.StatusBadRequest)
 }
 
