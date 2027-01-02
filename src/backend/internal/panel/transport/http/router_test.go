@@ -27,9 +27,11 @@ func (emptyHostStore) Get(ctx context.Context,id string)(hosts.Host,error){panic
 func (emptyHostStore) Rename(ctx context.Context,actor audit.Actor,id string,name string)(hosts.Host,error){panic("вызов Rename у emptyHostStore")}
 //удаление в этой подменне не предустромено
 func (emptyHostStore) Delete(ctx context.Context,actor audit.Actor,id string)error{panic("неожиданный вызов Delete у emptyHostStore")}
+//установка ключа пк в этой подмене нахуй не нужен
+func (emptyHostStore) SetKey(ctx context.Context,actor audit.Actor,id string,key []byte) error{panic("вызов SetKey у emptyHostStore")}
+
 //проверяет маршруты через тот же обработчик
 //котоырй потом подключи к хттпсерверу
-
 func TestRoutes(t *testing.T){
 	//в тестах маршрутов отбрасываем логи что бы не засорять вывод
 	logger := slog.New(slog.NewTextHandler(io.Discard,nil))
@@ -165,6 +167,7 @@ func TestRoutesAdminOnly(t *testing.T){
 		"GET /api/hosts/1",
 		"PATCH /api/hosts/1",
 		"DELETE /api/hosts/1",
+		"PUT /api/hosts/1/key",
 		"GET /api/users",
 		"POST /api/users",
 		"POST /api/users/1/disable",

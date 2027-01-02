@@ -11,6 +11,7 @@ import(
 	"time"
 	"strconv"
 	"bufio"
+	"encoding/base64"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/client"
 	"github.com/bearbine/EasyGround/src/backend/internal/terminal"
@@ -23,6 +24,7 @@ const help = `
   add <название>          добавить
   rename <id> <название>  переименовать
   delete <id>             удалить
+  host-key <id> <ключ>    ключ пк
 
 серверы
   servers                 список
@@ -69,6 +71,7 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		"add":1,
 		"rename":2,
 		"delete":1,
+		"host-key":2,
 		"user-add":2,
 		"disable":1,
 		"enable":1,
@@ -96,6 +99,10 @@ func command(ctx context.Context,panel *client.Client,input *bufio.Scanner,words
 		return panel.Do(ctx,http.MethodPatch,"/api/hosts/"+words[1],map[string]string{"name":strings.Join(words[2:]," ")},nil)
 	case "delete":
 		return panel.Do(ctx,http.MethodDelete,"/api/hosts/"+words[1],nil,nil)
+	case "host-key":
+		key,err := base64.RawURLEncoding.DecodeString(words[2])
+		if err != nil{return errors.New("это не ключ, он в окне раннера: answer_key")}
+		return panel.Do(ctx,http.MethodPut,"/api/hosts/"+words[1]+"/key",map[string]any{"key":key},nil)	
 	case "users":
 		return showUsers(ctx,panel)
 	case "user-add":

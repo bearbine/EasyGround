@@ -11,5 +11,7 @@ var ErrInvalidID = errors.New("некорректный ид хоста")
 var ErrInvalidPagination = errors.New("некорректные параметры страницы")
 //на этом пк еще стоят сервера
 var ErrHasServers = errors.New("сначала удали серверы")
+//ключ пк не той длины
+var ErrInvalidKey = errors.New("это не ключ пк")
 
 //=====================================

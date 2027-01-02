@@ -50,6 +50,11 @@ func (s hostStoreStub) Delete(ctx context.Context,actor audit.Actor,id string)er
 	return s.deleteFn(ctx,id)
 	
 }
+//установка ключа пк чекает тест_панель
+func (s hostStoreStub) SetKey(ctx context.Context,actor audit.Actor,id string,key []byte) error{panic("неожиданный вызов SetKey у hostStoreStub")}
+
+//======================================
+
 //проверяем ответ API, когда список хостов пуст
 func TestListHostsEmpty(t *testing.T){
 

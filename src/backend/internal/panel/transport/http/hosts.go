@@ -32,6 +32,10 @@ type HostRenamer interface {Rename(ctx context.Context,actor audit.Actor,id stri
 type renameHostRequest struct {Name string `json:"name"`}
 //описываем возхможность удалить запись хоста
 type HostDeleter interface {Delete(ctx context.Context,actor audit.Actor,id string)error}
+//реквест с ключом пк
+type hostKeyRequest struct{Key []byte `json:"key"`}
+//запоминает ключ пк
+type HostKeySetter interface{SetKey(ctx context.Context,actor audit.Actor,id string,key []byte) error}
 //ообьединяем возможности хранилища для маршрутизатора
 type HostStore interface{
 	HostLister
@@ -39,6 +43,7 @@ type HostStore interface{
 	HostGetter
 	HostRenamer
 	HostDeleter
+	HostKeySetter
 }
 //=====================================
 // создаем обработчик с нужным хранилищем и логгером
@@ -213,5 +218,30 @@ func deleteHost(store HostDeleter,logger *slog.Logger) http.HandlerFunc{
 
 		//запись удалена, тело ответа не нуждаетса
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+//дать пк ключ
+func setHostKey(store HostKeySetter,logger *slog.Logger) http.HandlerFunc{
+	return func(w http.ResponseWriter,r *http.Request){
+		var request hostKeyRequest
+		if !readJSON(w,r,&request){return}
+
+		ctx,cancel := context.WithTimeout(r.Context(),3*time.Second)
+		defer cancel()
+
+		err := store.SetKey(ctx,currentActor(r),r.PathValue("id"),request.Key)
+
+		switch{
+		case errors.Is(err,hosts.ErrInvalidID),errors.Is(err,hosts.ErrInvalidKey):
+			http.Error(w,err.Error(),http.StatusBadRequest)
+		case errors.Is(err,hosts.ErrNotFound):
+			http.Error(w,err.Error(),http.StatusNotFound)
+		case err != nil:
+			logger.Error("ключ пк","error",err,"request_id",RequestID(r.Context()))
+			http.Error(w,"не удалось запомнить ключ",http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
 	}
 }

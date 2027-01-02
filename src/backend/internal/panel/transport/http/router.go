@@ -59,6 +59,7 @@ func NewHandler(deps Deps) http.Handler{
 	closed.HandleFunc("GET /api/hosts/{id}",getHost(deps.Hosts,deps.Logger))//получение хоста
 	closed.HandleFunc("PATCH /api/hosts/{id}",requireJSON(renameHost(deps.Hosts,deps.Logger)))//переименование хоста
 	closed.HandleFunc("DELETE /api/hosts/{id}",deleteHost(deps.Hosts,deps.Logger))//удаление записи хоста
+	closed.HandleFunc("PUT /api/hosts/{id}/key",requireJSON(setHostKey(deps.Hosts,deps.Logger)))//дать пк ключ
 	closed.HandleFunc("GET /api/users",listUsers(deps.Users,deps.Logger))//список учеток
 	closed.HandleFunc("POST /api/users",requireJSON(createUser(deps.Users,deps.Logger)))//создание учетки
 	closed.HandleFunc("POST /api/users/{id}/disable",setUserDisabled(deps.Users,deps.Logger,true))//отключение учетки

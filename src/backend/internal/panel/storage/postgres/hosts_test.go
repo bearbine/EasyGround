@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 	"errors"
+	"bytes"
 
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
@@ -269,7 +270,12 @@ func TestHostStoreAudit(t *testing.T){
 	host,err := store.Create(ctx,hostActor,"audit-host")
 	if err != nil{t.Fatalf("создание: %v",err)}
 	if _,err := store.Rename(ctx,hostActor,host.ID,"audit-host-2"); err != nil{t.Fatalf("переименование: %v",err)}
+	key := bytes.Repeat([]byte{7},32)
+	if err := store.SetKey(ctx,hostActor,host.ID,key); err != nil{t.Fatalf("ключ: %v",err)}
+	if got,err := store.Get(ctx,host.ID); err != nil || !bytes.Equal(got.Key,key){t.Fatalf("ключ в базе: %x %v",got.Key,err)}
+	if err := store.SetKey(ctx,hostActor,host.ID,key[1:]); !errors.Is(err,hosts.ErrInvalidKey){t.Fatalf("короткий ключ: %v, хотя ErrInvalidKey",err)}
 	if err := store.Delete(ctx,hostActor,host.ID); err != nil{t.Fatalf("удаление: %v",err)}
+	if err := store.SetKey(ctx,hostActor,host.ID,key); !errors.Is(err,hosts.ErrNotFound){t.Fatalf("пк удален: %v, хотя ErrNotFound",err)}
 	//не сказали, кто это: аудит не примет, хоста быть не должно
 	if _,err := store.Create(ctx,audit.Actor{},"audit-host"); err == nil{t.Fatal("создал без записи в аудит")}
 
@@ -281,6 +287,6 @@ func TestHostStoreAudit(t *testing.T){
 		WHERE username = $1
 	`,hostActor.Username).Scan(&events,&left)
 	if err != nil{t.Fatalf("чтение аудита: %v",err)}
-	if want := "host_create audit-host, host_rename audit-host стал audit-host-2, host_delete audit-host-2"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
+	if want := "host_create audit-host, host_rename audit-host стал audit-host-2, host_key audit-host-2, host_delete audit-host-2"; events != want{t.Fatalf("аудит: %s, хотя %s",events,want)}
 	if left != 0{t.Fatal("аудит не записался, а хост появился")}
 }

@@ -1,16 +1,18 @@
 package postgres
 
-import(
+import (
 	"context"
-	"fmt"
+	"crypto/ed25519"
 	"errors"
+	"fmt"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/hosts"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
+
 //читаем данные хостов через общий пул связи
 type HostStore struct{
 	pool *pgxpool.Pool
@@ -71,10 +73,10 @@ func (s *HostStore) Get(ctx context.Context,id string)(hosts.Host,error){
 
 	var host hosts.Host
 	err = s.pool.QueryRow(ctx,`
-		SELECT id::text, name, created_at
+		SELECT id::text, name, created_at, key
 		FROM public.hosts
 		WHERE id = $1::uuid
-	`,id).Scan(&host.ID,&host.Name,&host.CreatedAt)
+	`,id).Scan(&host.ID,&host.Name,&host.CreatedAt,&host.Key)
 
 	//отсутствие записи отделяем от ошибки базы
 	if errors.Is(err,pgx.ErrNoRows){return hosts.Host{},hosts.ErrNotFound}
@@ -124,5 +126,29 @@ func (s *HostStore) Delete(ctx context.Context,actor audit.Actor,id string)error
 	if pgErr,ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.ConstraintName == "servers_host_id_fkey"{return hosts.ErrHasServers}
 	if err != nil {return fmt.Errorf("удаление хоста: %w",err)}
 	
+	return nil
+}
+
+// сеткей для пк
+func (s *HostStore) SetKey(ctx context.Context,actor audit.Actor, id string, key []byte) error{
+	id,err := hosts.NormalizeID(id)
+	if err != nil{return err}
+	if len(key) != ed25519.PublicKeySize{return hosts.ErrInvalidKey}
+
+	err = pgx.BeginFunc(ctx,s.pool,func(tx pgx.Tx) error{
+		var name string
+		err := tx.QueryRow(ctx,`
+			UPDATE public.hosts
+			SET key = $2
+			WHERE id = $1::uuid
+			RETURNING name
+		`,id,key).Scan(&name)
+		if err != nil{return err}
+
+		return addAudit(ctx,tx,actor,audit.HostKey,name)
+	})
+	if errors.Is(err,pgx.ErrNoRows){return hosts.ErrNotFound}
+	if err != nil{return fmt.Errorf("ключ пк: %w",err)}
+
 	return nil
 }

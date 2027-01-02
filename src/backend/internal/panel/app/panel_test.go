@@ -292,6 +292,7 @@ func TestPanel(t *testing.T){
 	send("создание пк","POST","/api/hosts",admin,`{"name":"pc panel-newcomer"}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор пк: %v",err)}
 	hostID := made.ID
+	send("ключ пк","PUT","/api/hosts/"+hostID+"/key",admin,`{"key":"`+strings.Repeat("A",43)+`="}`,204)
 	startAgent(t,agentAddr,hostID)
 	send("создание сервера","POST","/api/servers",admin,`{"name":"survival","owner_id":"`+strings.TrimPrefix(path,"/api/users/")+`","host_id":"`+hostID+`","jar":"paper.jar","java":21,"memory":4,"cores":2}`,201)
 	if err := json.Unmarshal([]byte(last),&made); err != nil{t.Fatalf("разбор сервера: %v",err)}
@@ -347,6 +348,7 @@ func TestPanel(t *testing.T){
 		want := strings.Join([]string{
 		"user_create panel-newcomer",
 		"host_create pc panel-newcomer",
+		"host_key pc panel-newcomer",
 		"server_create survival",
 		"file_put survival: mods/my.jar "+hash,
 		"server_start survival",
