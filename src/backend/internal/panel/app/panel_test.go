@@ -1,35 +1,36 @@
 package app
 
-import(
+import (
+	"cmp"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
-	"encoding/json"
-	"io"
-	"strings"
-	"errors"
-	"path/filepath"
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"cmp"
-	
-	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"	
+
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/connection"
 	"github.com/bearbine/EasyGround/src/backend/internal/agent/link"
-	"github.com/bearbine/EasyGround/src/backend/internal/socket"
-	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/client"
 	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
-	"github.com/bearbine/EasyGround/src/backend/internal/client"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/fake"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
+	"github.com/bearbine/EasyGround/src/backend/internal/panel/users"
+	"github.com/bearbine/EasyGround/src/backend/internal/proxy"
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const(
@@ -106,10 +107,12 @@ func freeAddr(t *testing.T) string{
 func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 	t.Helper()
 	addr,agentAddr := freeAddr(t),freeAddr(t)
+	gate := filepath.Join(t.TempDir(),"gate")
+	go func(){_ = proxy.Run(t.Context(),addr,gate,slog.New(slog.DiscardHandler))}()
 
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint")},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint"),GateSocket: gate},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{
@@ -124,7 +127,7 @@ func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 	for range 50{
 		if response,err := http.Get("http://"+addr+"/healthz"); err == nil{
 			_ = response.Body.Close()
-			return "http://"+addr,agentAddr
+			if response.StatusCode == http.StatusOK{return "http://"+addr,agentAddr}
 		}
 		time.Sleep(100*time.Millisecond)
 	}

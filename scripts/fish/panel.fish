@@ -8,5 +8,6 @@ or exit 1
 set -lx DATABASE_URL "postgres://easyground_app:$password@127.0.0.1:5432/easyground?sslmode=disable"
 set -lx KEEPER_SOCKET "$XDG_RUNTIME_DIR/easyground-keeper.sock"
 set -lx AUDIT_CHECKPOINT "$HOME/.local/share/easyground/audit.checkpoint"
+set -lx GATE_SOCKET "$XDG_RUNTIME_DIR/easyground-gate.sock"
 
 $root/bin/panel $argv

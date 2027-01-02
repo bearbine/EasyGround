@@ -1,10 +1,12 @@
-package app 
+package app
 
 import (
 	"net/http"
 	"time"
-	
+
+	"github.com/bearbine/EasyGround/src/backend/internal/proxy"
 )
+
 //===============================
 // newServer создаст настройки без запуска
 func newServer(addr string, handler http.Handler) *http.Server{
@@ -22,4 +24,13 @@ func newServer(addr string, handler http.Handler) *http.Server{
 		IdleTimeout:60*time.Second,
 
 	}
+}
+
+//беру адрес клиента из заголовка гейта
+//в сокете адреса нет
+func fromGate(next http.Handler) http.Handler{
+	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+		r.RemoteAddr = r.Header.Get(proxy.AddrHeader)
+		next.ServeHTTP(w,r)
+	})
 }

@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 	"time"
-	"os"
 
+	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/config"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/servers/remote"
@@ -17,7 +18,7 @@ import (
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/storage/postgres"
 	agenttransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/agent"
 	httptransport "github.com/bearbine/EasyGround/src/backend/internal/panel/transport/http"
-	"github.com/bearbine/EasyGround/src/backend/internal/keeper"
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
 //===============================
@@ -71,15 +72,19 @@ func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *s
 				
 	}) // передаем зависимости обработчикам и собираем сервер
 	
+	clients,err := socket.Listen(cfg.GateSocket,os.Getuid(),logger)
+	if err != nil{return fmt.Errorf("сокет гейта: %w",err)}
 	doors := []*http.Server{
-		newServer(addr,handler),//клиенты
+		newServer("",fromGate(handler)),//клиентс
+
 		newServer(agentAddr,agenttransport.NewHandler(hub,hostStore,ctx,logger)),
 	}
 	serverErr := make(chan error,len(doors))
-	for _,door := range doors{
-		go func(){serverErr <- door.ListenAndServe()}()
-		defer func(){_ = door.Close()}()
-	}
+	
+	go func(){serverErr <- doors[0].Serve(clients)}()
+	go func(){serverErr <- doors[1].ListenAndServe()}()
+
+	for _,door := range doors{defer func(){_ = door.Close()}()}
 	
 	//смотрим ошибку или запрос 
 	select{

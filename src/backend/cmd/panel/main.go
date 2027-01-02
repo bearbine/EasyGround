@@ -26,7 +26,7 @@ func run() int {
 	if len(os.Args) > 1 && os.Args[1] == "check-audit"{return runCheckAudit()}
 	
 	//адрес можно менять параметром -addr при запуске(не забыть)
-	addr := flag.String("addr", "127.0.0.1:8080", "HTTP")
+	addr := flag.String("addr", "127.0.0.1:8080", "адрес гейта, его видит клиент")
 	agentAddr := flag.String("agent-addr","127.0.0.1:8081","дверь для агентов")
 	flag.Parse()
 
