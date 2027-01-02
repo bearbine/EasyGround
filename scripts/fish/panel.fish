@@ -9,5 +9,6 @@ set -lx DATABASE_URL "postgres://easyground_app:$password@127.0.0.1:5432/easygro
 set -lx KEEPER_SOCKET "$XDG_RUNTIME_DIR/easyground-keeper.sock"
 set -lx AUDIT_CHECKPOINT "$HOME/.local/share/easyground/audit.checkpoint"
 set -lx GATE_SOCKET "$XDG_RUNTIME_DIR/easyground-gate.sock"
+set -lx DOOR_SOCKET "$XDG_RUNTIME_DIR/easyground-door.sock"
 
 $root/bin/panel $argv

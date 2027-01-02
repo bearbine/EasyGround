@@ -1,6 +1,7 @@
 package proxy
 
-import(
+import (
+	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -40,4 +41,11 @@ func TestProxyAddr(t *testing.T){
 	got := <-seen
 	if addr := got.Header.Get(AddrHeader); !strings.HasPrefix(addr,"127.0.0.1:"){t.Errorf("адрес %s, хотя 127.0.0.1",addr)}
 	if got.RequestURI != file{t.Errorf("путь %s, хотя %s",got.RequestURI,file)}
+}
+
+//без шифра чужим адресам нельзя
+func TestProxyPublicAddr(t *testing.T){
+	ctx,cancel := context.WithTimeout(t.Context(),time.Second)
+	defer cancel()
+	if err := Run(ctx,"0.0.0.0:0","",slog.New(slog.DiscardHandler)); err == nil{t.Fatal("открыл порт для всех")}
 }

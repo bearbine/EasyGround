@@ -107,12 +107,13 @@ func freeAddr(t *testing.T) string{
 func startPanel(t *testing.T,databaseURL string)(url,agentAddr string){
 	t.Helper()
 	addr,agentAddr := freeAddr(t),freeAddr(t)
-	gate := filepath.Join(t.TempDir(),"gate")
+	gate,door := filepath.Join(t.TempDir(),"gate"),filepath.Join(t.TempDir(),"door")
 	go func(){_ = proxy.Run(t.Context(),addr,gate,slog.New(slog.DiscardHandler))}()
-
+	go func(){_ = proxy.Run(t.Context(),agentAddr,door,slog.New(slog.DiscardHandler))}()
+	
 	ctx,cancel := context.WithCancel(context.Background())
 	done := make(chan error,1)
-	go func(){done <- Run(ctx,addr,agentAddr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint"),GateSocket: gate},slog.New(slog.DiscardHandler))}()
+	go func(){done <- Run(ctx,addr,config.Config{DatabaseURL: databaseURL, KeeperSocket: startKeeper(t), AuditCheckpoint: filepath.Join(t.TempDir(),"audit.checkpoint"),GateSocket: gate,DoorSocket: door},slog.New(slog.DiscardHandler))}()
 	t.Cleanup(func(){
 		cancel()
 		select{

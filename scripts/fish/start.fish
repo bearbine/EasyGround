@@ -10,12 +10,13 @@ cd (path resolve (path dirname (status filename))/../..)
 docker compose --env-file deploy/compose/.env -f deploy/compose/compose.yml up -d --wait
 or exit 1
 
-go -C src/backend build -o ../../bin/ ./cmd/keeper ./cmd/panel ./cmd/gate ./cmd/link ./cmd/runner ./cmd/client
+go -C src/backend build -o ../../bin/ ./cmd/keeper ./cmd/panel ./cmd/gate ./cmd/door ./cmd/link ./cmd/runner ./cmd/client
 or exit 1
 
 window кипер bin/keeper
 window панель "fish scripts/fish/panel.fish"
 window гейт bin/gate
+window дверь bin/door
 window линк bin/link
 window раннер "bin/runner -host $EASYGROUND_HOST"
 #жду пока панель ответит

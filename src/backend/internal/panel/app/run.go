@@ -23,8 +23,8 @@ import (
 
 //===============================
 //запускаем сервер. работаем до ошибки или отмены
-func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *slog.Logger) error {
-	if err := errors.Join(checkAddr(addr),checkAddr(agentAddr)); err != nil{return err}
+func Run(ctx context.Context, addr string,cfg config.Config, logger *slog.Logger) error {
+	if err := checkAddr(addr); err != nil{return err}
 	//ключа у панели нет
 	//аудит подписывает кипер
 	signer := keeper.NewClient(cfg.KeeperSocket,os.Getuid())
@@ -74,15 +74,19 @@ func Run(ctx context.Context, addr,agentAddr string,cfg config.Config, logger *s
 	
 	clients,err := socket.Listen(cfg.GateSocket,os.Getuid(),logger)
 	if err != nil{return fmt.Errorf("сокет гейта: %w",err)}
+
+	agents,err := socket.Listen(cfg.DoorSocket,os.Geteuid(),logger)
+	if err != nil {return fmt.Errorf("сокет двери: %w",err)}
+
 	doors := []*http.Server{
 		newServer("",fromGate(handler)),//клиентс
 
-		newServer(agentAddr,agenttransport.NewHandler(hub,hostStore,ctx,logger)),
+		newServer("",agenttransport.NewHandler(hub,hostStore,ctx,logger)),//пк
 	}
 	serverErr := make(chan error,len(doors))
 	
 	go func(){serverErr <- doors[0].Serve(clients)}()
-	go func(){serverErr <- doors[1].ListenAndServe()}()
+	go func(){serverErr <- doors[1].Serve(agents)}()
 
 	for _,door := range doors{defer func(){_ = door.Close()}()}
 	
