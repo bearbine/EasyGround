@@ -148,6 +148,23 @@ func startKeeper(t *testing.T) string{
 	return path
 }
 
+//запирашка в запросе
+func sealPasswords(t *testing.T,key []byte,device *ecdsa.PrivateKey,body string) string{
+	t.Helper()
+	var fields map[string]string
+	if err := json.Unmarshal([]byte(body),&fields); err != nil{t.Fatalf("разбор запроса: %v",err)}
+	hash,err := auth.DeviceHash(&device.PublicKey)
+	if err != nil{t.Fatalf("отпечаток: %v",err)}
+	for name,value := range fields{
+		if name == "username"{continue}
+		if fields[name],err = auth.SealPassword(key,hash,value); err != nil{t.Fatalf("запираю %s: %v",name,err)}
+	}
+	text,err := json.Marshal(fields)
+	if err != nil{t.Fatalf("сборка запроса: %v",err)}
+
+	return string(text)
+}
+
 
 //настоящая панель с базой: вход, хост, обмен, выход
 func TestPanel(t *testing.T){
@@ -177,10 +194,14 @@ func TestPanel(t *testing.T){
 
 	replay := false//шлем старую слюну еще раз
 	hacked := ""//что доехало вместо бодички(body)
+	own := device //девайс для запиравшки
+	
+	var lock struct{Key []byte `json:"key"`}
 
 	//шлет запрос и сверяет статус
 	send := func(step,method,path,token,body string,status int){
 		t.Helper()
+		if path == "/api/login" || path == "/api/password"{body = sealPasswords(t,lock.Key,own,body)}
 		r,err := http.NewRequestWithContext(t.Context(),method,url+path,strings.NewReader(cmp.Or(hacked,body)))
 		if err != nil{t.Fatalf("%s: %v",step,err)}
 		r.Header.Set("Content-Type","application/json")
@@ -211,6 +232,8 @@ func TestPanel(t *testing.T){
 		}
 	}
 
+	send("запирашка","GET","/api/key","","",200)
+	if err := json.Unmarshal([]byte(last),&lock); err != nil{t.Fatalf("разбор запирашки: %v",err)}
 	send("без токена","GET","/api/hosts","","",401)
 	send("чужой пароль","POST","/api/login","",`{"username":"panel-test","password":"wrong-password-123"}`,401)
 	send("вход","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,200)
@@ -221,11 +244,11 @@ func TestPanel(t *testing.T){
 	proof = ""
 	send("токен без слюны","GET","/api/users",tokens.Access,"",401)
 	replay = false
-	own := device
 	device = thief//вор украл оба токена
 	send("вор с коротким","GET","/api/hosts",tokens.Access,"",401)
 	send("вор с длинным","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,401)
 	send("вор на выходе","POST","/api/logout",tokens.Access,"",401)
+	send("вор с запертым паролем","POST","/api/login","",`{"username":"panel-test","password":"only-for-panel-test"}`,400)
 	device = own
 	send("обмен","POST","/api/refresh","",`{"refresh_token":"`+tokens.Refresh+`"}`,200)
 	send("хосты после обмена","GET","/api/hosts",tokens.Access,"",200)

@@ -60,7 +60,7 @@ func tooManyAttempts(w http.ResponseWriter,wait time.Duration){
 
 //вход по имени и паролю
 //без записи в аудит не пропускаю вообще
-func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
+func login(checker LoginChecker,passwords PasswordOpener,sessions SessionStore,journal LoginJournal,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
 		var request loginRequest
 		if !readJSON(w,r,&request){return}
@@ -80,7 +80,11 @@ func login(checker LoginChecker,sessions SessionStore,journal LoginJournal,limit
 			ctx,cancel := context.WithTimeout(r.Context(),10*time.Second)
 			defer cancel()
 
-			user,passwordHash,err := checker.Check(ctx,request.Username,request.Password)
+			password,err := passwords.OpenPassword(ctx,currentProof(r.Context()).KeyHash,request.Password)
+			if errors.Is(err,auth.ErrSealed){http.Error(w,err.Error(),http.StatusBadRequest); return}
+			if err != nil{limiter.Success(addr.String()); fail("пароль не открыт",err);return}
+
+			user,passwordHash,err := checker.Check(ctx,request.Username,password)
 			if errors.Is(err,auth.ErrLoginBusy){
 				limiter.Success(addr.String())
 				http.Error(w,"слишком много входов сразу, попробуйте позже",http.StatusServiceUnavailable)

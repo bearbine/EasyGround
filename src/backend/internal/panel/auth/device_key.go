@@ -39,3 +39,14 @@ func (k deviceKey) parse()(*ecdsa.PublicKey,[]byte,error){
 
 	return key,hash[:],nil
 }
+
+//фоотпринт слюны
+func DeviceHash(key *ecdsa.PublicKey)([]byte,error){
+	//4,32x,32y
+	point,err := key.Bytes()
+	if err != nil || len(point) != 65{return nil,errors.New("нужен ключ P-256")}
+	x,y := proofEncoding.EncodeToString(point[1:33]),proofEncoding.EncodeToString(point[33:])
+	_,hash,err := deviceKey{Kty:"EC",Crv:"P-256",X:x,Y:y}.parse()
+
+	return hash,err
+}

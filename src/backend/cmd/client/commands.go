@@ -185,7 +185,7 @@ func changePassword(ctx context.Context,panel *client.Client) error{
 	if err := errors.Join(errCurrent,errFresh,errRepeat); err != nil{return err}
 	if fresh != repeat{return errors.New("пароли не совпадают")}
 
-	return panel.Do(ctx,http.MethodPost,"/api/password",map[string]string{"current_password":current,"new_password":fresh},nil)
+	return panel.ChangePassword(ctx,current,fresh)
 }
 
 //последние 20 записей аудита

@@ -56,7 +56,7 @@ func TestChangePassword(t *testing.T){
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
 			store := &fakeUserStore{err:tt.storeErr}
-			w := sendAdmin(Deps{Users:store,LoginChecker:fakeLoginChecker{user:users.User{ID:"user-1"},err:tt.loginErr},Breaches:tt.breaches},http.MethodPost,"/api/password",tt.body)
+			w := sendAdmin(Deps{Users:store,Passwords: fakePasswords{},LoginChecker:fakeLoginChecker{user:users.User{ID:"user-1"},err:tt.loginErr},Breaches:tt.breaches},http.MethodPost,"/api/password",tt.body)
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d, ответ %s",w.Code,tt.status,w.Body)}
 			if got := w.Body.String(); got != tt.answer{t.Fatalf("ответ: %q, хотя %q",got,tt.answer)}
 			if tt.status != http.StatusNoContent{
@@ -71,7 +71,7 @@ func TestChangePassword(t *testing.T){
 
 //трготлинг пеберова пароля
 func TestChangePasswordThrottle(t *testing.T){
-	handler := changePassword(fakeLoginChecker{err:auth.ErrInvalidLogin},&fakeUserStore{},fakeBreachChecker{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	handler := changePassword(fakeLoginChecker{err:auth.ErrInvalidLogin},fakePasswords{},&fakeUserStore{},fakeBreachChecker{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 	for i := range 6{
 		want := http.StatusForbidden
 		if i == 5{want = http.StatusTooManyRequests}
@@ -87,7 +87,7 @@ func TestChangePasswordWithTemporary(t *testing.T){
 	store := &fakeUserStore{}
 	until := time.Now().Add(time.Hour)
 	sessions := &fakeSessionStore{user:users.User{Role:users.RoleUser,TempPasswordUntil:&until}}
-	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Sessions:sessions,Users:store,LoginChecker:fakeLoginChecker{},Breaches:fakeBreachChecker{}})
+	handler := NewHandler(Deps{Logger:slog.New(slog.DiscardHandler),Sessions:sessions,Users:store,Passwords: fakePasswords{},LoginChecker:fakeLoginChecker{},Breaches:fakeBreachChecker{}})
 
 	r := httptest.NewRequest(http.MethodPost,"/api/password",strings.NewReader(`{"current_password":"old-password-123","new_password":"new-password-123"}`))
 	r.Header.Set("Content-Type","application/json")

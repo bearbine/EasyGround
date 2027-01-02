@@ -44,6 +44,12 @@ type reuseRecord struct{
 	username string
 	addr string
 }
+
+//вместо кипера
+type fakePasswords struct{err error}
+func(p fakePasswords) PasswordKey(ctx context.Context)([]byte,error){return nil,p.err}
+func(p fakePasswords) OpenPassword(ctx context.Context,device []byte,sealed string)(string,error){return sealed,p.err}
+
 //====================================================
 
 //ретурним запись в аудите для свера
@@ -75,7 +81,7 @@ func TestLoginSuccess(t *testing.T){
 	checker := fakeLoginChecker{user:users.User{ID:"user-1",Username:"admin",Role:users.RoleAdmin}}
 	journal := &fakeLoginJournal{}
 	sessions := &fakeSessionStore{}
-	handler := login(checker,sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	handler := login(checker,fakePasswords{},sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 
 	w := sendLogin(handler)
 	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusOK)}
@@ -125,7 +131,7 @@ func TestLoginFailure(t *testing.T){
 			checker := fakeLoginChecker{err:tt.checkErr}
 			journal := &fakeLoginJournal{err:tt.journalErr}
 			sessions := &fakeSessionStore{}
-			w := sendLogin(login(checker,sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+			w := sendLogin(login(checker,fakePasswords{},sessions,journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
 			if w.Code != tt.status{t.Fatalf("статус: %d, хотя %d",w.Code,tt.status)}
 			if got := w.Body.String(); got != tt.body{t.Fatalf("ответ: %q, хотя %q",got,tt.body)}
 			if !slices.Equal(journal.records,tt.records){t.Fatalf("аудит: %+v, хотя %+v",journal.records,tt.records)}
@@ -138,7 +144,7 @@ func TestLoginFailure(t *testing.T){
 //тогда токен не даем
 func TestLoginSessionError(t *testing.T){
 	sessions := &fakeSessionStore{err:errors.New("секрет базы")}
-	w := sendLogin(login(fakeLoginChecker{},sessions,&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+	w := sendLogin(login(fakeLoginChecker{},fakePasswords{},sessions,&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
 	if w.Code != http.StatusInternalServerError{t.Fatalf("статус %d, хотя %d",w.Code,http.StatusInternalServerError)}
 	if got := w.Body.String(); got != "не удалось войти\n"{t.Fatalf("ответ: %q, хотя \"не удалось войти\"",got)}
 }
@@ -147,7 +153,7 @@ func TestLoginSessionError(t *testing.T){
 func TestLoginThrottle(t *testing.T){
 	synctest.Test(t,func(t *testing.T){
 		journal := &fakeLoginJournal{}
-		handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+		handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},fakePasswords{},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 
 		for i:=range 5{
 			if w:= sendLogin(handler); w.Code != http.StatusUnauthorized{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,http.StatusUnauthorized)}
@@ -163,20 +169,23 @@ func TestLoginThrottle(t *testing.T){
 func TestLoginReturnsAttempt(t *testing.T){
 	tests := []struct{
 		name string
+		passwordErr error
 		err error
 		journalErr error
 		status int
 	}{
-		//вошгел с верным паролем
-		{"success",nil,nil,http.StatusOK},
+		//вошел с верным паролем
+		{"success",nil,nil,nil,http.StatusOK},
 		//пароль не проверил клиент не виноват
-		{"busy",auth.ErrLoginBusy,nil,http.StatusServiceUnavailable},
+		{"busy",nil,auth.ErrLoginBusy,nil,http.StatusServiceUnavailable},
 		//кипер лежит, вход записать некому
-		{"keeper_off",nil,errors.New("кипер лежит"),http.StatusInternalServerError},
+		{"keeper_off",nil,nil,errors.New("кипер лежит"),http.StatusInternalServerError},
+		//кипер лежит, пароль открыть некому
+		{"keeper_off_password",errors.New("кипер лежит"),nil,nil,http.StatusInternalServerError},
 	}
 	for _,tt := range tests{
 		t.Run(tt.name,func(t *testing.T){
-			handler := login(fakeLoginChecker{err:tt.err},&fakeSessionStore{},&fakeLoginJournal{err:tt.journalErr},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+			handler := login(fakeLoginChecker{err:tt.err},fakePasswords{err:tt.passwordErr},&fakeSessionStore{},&fakeLoginJournal{err:tt.journalErr},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 			for i := range 10{if w:= sendLogin(handler); w.Code != tt.status{t.Fatalf("попытка %d: %d, хотя %d",i+1,w.Code,tt.status)}}
 		})
 	}
@@ -185,7 +194,7 @@ func TestLoginReturnsAttempt(t *testing.T){
 //если клиент отключен во время вейта ответа то добавляем его в аудит
 func TestLoginClientGone(t *testing.T){
 	journal := &fakeLoginJournal{}
-	handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
+	handler := login(fakeLoginChecker{err:auth.ErrInvalidLogin},fakePasswords{},&fakeSessionStore{},journal,auth.NewLoginLimiter(),slog.New(slog.DiscardHandler))
 	ctx,cancel := context.WithCancel((t.Context()))
 	cancel()
 	r := httptest.NewRequestWithContext(ctx,http.MethodPost,"/api/login",strings.NewReader(`{"username":"Admin","password":"passpasspass"}`))
@@ -235,6 +244,7 @@ func TestLoginRoute(t *testing.T){
 				Logger:slog.New(slog.DiscardHandler),
 				Hosts:emptyHostStore{},
 				LoginChecker:fakeLoginChecker{},
+				Passwords:fakePasswords{},
 				LoginJournal:&fakeLoginJournal{},
 				Sessions:&fakeSessionStore{},
 			})
@@ -252,7 +262,7 @@ func TestLoginRoute(t *testing.T){
 func TestLoginTemporaryPassword(t *testing.T){
 	until := time.Now().Add(time.Hour)
 	checker := fakeLoginChecker{user:users.User{Username:"max",TempPasswordUntil:&until}}
-	w := sendLogin(login(checker,&fakeSessionStore{},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
+	w := sendLogin(login(checker,fakePasswords{},&fakeSessionStore{},&fakeLoginJournal{},auth.NewLoginLimiter(),slog.New(slog.DiscardHandler)))
 	if w.Code != http.StatusOK{t.Fatalf("статус: %d, хотя %d",w.Code,http.StatusOK)}
 
 	var got loginResponse

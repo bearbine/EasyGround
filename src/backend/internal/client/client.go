@@ -36,6 +36,7 @@ type Client struct{
 	refresh string
 	renewAt time.Time
 	mu sync.Mutex 
+	passwordKey []byte
 }
 
 //================================================

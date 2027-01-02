@@ -23,7 +23,7 @@ type ChangePasswordRequest struct{
 //====================================================================
 
 //смена своего пароля, остальные сессии закроются
-func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
+func changePassword(checker LoginChecker,passwords PasswordOpener,store UserStore,breaches BreachChecker,limiter *auth.LoginLimiter,logger *slog.Logger) http.HandlerFunc{
 	return func(w http.ResponseWriter, r *http.Request){
 		var request ChangePasswordRequest
 		if !readJSON(w,r,&request){return}
@@ -33,6 +33,13 @@ func changePassword(checker LoginChecker,store UserStore,breaches BreachChecker,
 			http.Error(w,"не удалось сменить пароль",http.StatusInternalServerError)
 		}
 
+		device := currentProof(r.Context()).KeyHash
+		var errCurrent,errFresh error
+		request.CurrentPassword,errCurrent = passwords.OpenPassword(r.Context(),device,request.CurrentPassword)
+		request.NewPassword,errFresh = passwords.OpenPassword(r.Context(),device,request.NewPassword)
+		err := errors.Join(errCurrent,errFresh)
+		if errors.Is(err,auth.ErrSealed){http.Error(w,auth.ErrSealed.Error(),http.StatusBadRequest);return}
+		if err != nil{fail("пароли не открыты",err);return}
 		if err := auth.ValidatePassword(request.NewPassword); err != nil{http.Error(w,err.Error(),http.StatusBadRequest); return}
 		if request.NewPassword == request.CurrentPassword{http.Error(w,"новый пароль такой же, как и текущий",http.StatusBadRequest);return}
 

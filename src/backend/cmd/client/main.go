@@ -27,6 +27,7 @@ func run() int{
 
 	ctx := context.Background()
 	input := bufio.NewScanner(os.Stdin)
+	if err := checkPanel(ctx,panel,input,*addr); err != nil{fmt.Fprintln(os.Stderr,"ошибка:",err);return 1}
 	if err := login(ctx,panel,input); err != nil{fmt.Fprintln(os.Stderr,"ошибка:",err);return 1}
 
 	//CTRL+D ИЛИ exit = ВЫХОД

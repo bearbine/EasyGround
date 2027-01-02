@@ -20,7 +20,9 @@ type tokens struct{
 //true то пароль надо менять это темп
 func (c *Client) Login(ctx context.Context,username,password string)(bool,error){
 	var got tokens
-	err := c.send(ctx,http.MethodPost,"/api/login","",map[string]string{"username":username,"password":password},&got)
+	sealed,err := c.seal(password)
+	if err != nil{return false,err}
+	err = c.send(ctx,http.MethodPost,"/api/login","",map[string]string{"username":username,"password":sealed},&got)
 	if err != nil{return false,err}
 	c.save(got)
 
