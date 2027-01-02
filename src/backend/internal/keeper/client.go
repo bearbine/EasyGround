@@ -34,6 +34,8 @@ func (c *Client) OpenPassword(ctx context.Context,device []byte,sealed string)(s
 //подписать новую записьь
 func (c *Client) Sign(ctx context.Context,record audit.Record,prev []byte)([]byte,error){return c.ask(ctx,"audit/sign",request{Record:record,Prev:prev})}
 
+//подписать команду раннеру
+func(c *Client) SignCommand(ctx context.Context, host,call string, text []byte)([]byte,error){return c.ask(ctx,"command/sign",request{Host:host,Call:call,Text:text})}
 //=============================================
 
 //кипер в сокете

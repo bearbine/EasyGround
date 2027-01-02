@@ -2,6 +2,7 @@ package keeper
 
 import (
 	"bytes"
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/hpke"
 	json "encoding/json/v2"
@@ -39,6 +40,7 @@ type Keeper struct{
 	last *lastTwo
 	logger *slog.Logger
 	password hpke.PrivateKey //открывашка
+	command ed25519.PrivateKey //подпись команд
 }
 
 //сходится ли старая запись
@@ -85,6 +87,7 @@ func New(folder string,logger *slog.Logger)(*Keeper,error){
 
 	var err error
 	if k.password,err = loadPasswordKey(folder); err != nil{return nil,err}
+	if k.command,err = loadCommandKey(folder); err != nil{return nil,err}
 	k.key,err = audit.LoadKey(keyPath)
 	if errors.Is(err,fs.ErrNotExist){
 		if k.key,err = audit.CreateKey(keyPath); err != nil{return nil,err}

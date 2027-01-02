@@ -1,20 +1,22 @@
 package keeper
 
-import(
+import (
 	"bytes"
+	"crypto/ed25519"
 	"errors"
 	"log/slog"
+	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-	"os"
-	"path/filepath"
-	"net/http"
-	
+
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/audit"
-	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 	"github.com/bearbine/EasyGround/src/backend/internal/panel/auth"
+	"github.com/bearbine/EasyGround/src/backend/internal/protocol"
+	"github.com/bearbine/EasyGround/src/backend/internal/socket"
 )
 
 //прошлое не переписать
@@ -76,5 +78,9 @@ func TestKeeperSocket(t *testing.T){
 	if err != nil{t.Fatalf("запираю: %v",err)}
 	if got,err := client.OpenPassword(t.Context(),[]byte("девайс"),sealed); err != nil || got != "мой пароль"{t.Fatalf("пароль: %q %v",got,err)}
 	if _,err := client.OpenPassword(t.Context(),[]byte("вор"),sealed); !errors.Is(err,auth.ErrSealed){t.Fatalf("чужой девайс: %v, хотя ErrSealed",err)}
+	stop := []byte(`{"id":"ABCDEFGHIJKLMNOPQRSTUVWXYZ","until":"2027-01-02T10:00:00Z","do":"stop","server":"22222222-2222-4222-8222-222222222222"}`)
+	sign,err := client.SignCommand(t.Context(),"пк","звонок",stop)
+	if err != nil || !ed25519.Verify(k.CommandKey(),protocol.TextToSign("пк","звонок",stop),sign){t.Fatalf("команда: %x %v",sign,err)}
+	if _,err := client.SignCommand(t.Context(),"пк","звонок",[]byte("что угодно")); err == nil{t.Fatal("подписал не команду")}
 	if _,err := NewClient(path,os.Getuid()+1).Sign(t.Context(),record,mac); !errors.Is(err,socket.ErrStranger){t.Fatalf("на сокете чужой: %v, хотя ErrStranger",err)}
 }

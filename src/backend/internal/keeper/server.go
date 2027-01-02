@@ -17,6 +17,9 @@ type request struct{
 	MAC []byte `json:"mac"`
 	Device []byte `json:"device"` //ток для пароля
 	Sealed string `json:"sealed"` //ток для пароля
+	Host string `json:"host"`// ток для команд
+	Call string `json:"call"`// ток для команд
+	Text []byte `json:"text"`// ток для команд
 }
 
 //запирашка
@@ -30,6 +33,7 @@ func NewHandler(k *Keeper) http.Handler{
 	mux.HandleFunc("POST /audit/check",k.checkAudit)//проверить старую
 	mux.HandleFunc("POST /password/key",k.givePasswordKey)//запирашка
 	mux.HandleFunc("POST /password/open",k.openPassword)//открывашка
+	mux.HandleFunc("POST /command/sign",k.signCommand)//подписать команду
 
 	return mux
 }
@@ -78,4 +82,15 @@ func (k *Keeper) openPassword(w http.ResponseWriter, r *http.Request){
 	if err != nil{http.Error(w,err.Error(),http.StatusUnprocessableEntity);return}
 
 	_,_ = w.Write([]byte(password))
+}
+
+//подпись команды раннеру
+func (k *Keeper) signCommand(w http.ResponseWriter,r *http.Request){
+	asked,ok := readRequest(w,r)
+	if !ok{return}
+
+	sign,err := k.SignCommand(asked.Host,asked.Call,asked.Text)
+	if err != nil{http.Error(w,err.Error(),http.StatusBadRequest); return}
+
+	_,_ = w.Write(sign)
 }

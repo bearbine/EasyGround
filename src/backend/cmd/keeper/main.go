@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"log/slog"
@@ -41,7 +42,7 @@ func run() int{
 	server := &http.Server{Handler:keeper.NewHandler(k),ReadTimeout:5*time.Second,WriteTimeout:5*time.Second,IdleTimeout: time.Minute}
 	context.AfterFunc(ctx,func(){_ = server.Close()})
 
-	logger.Info("запуск","commit",build.Commit(),"socket",*path,"keys",*folder,"password_key",auth.Fingerprint(k.PasswordKey()))
+	logger.Info("запуск","commit",build.Commit(),"socket",*path,"keys",*folder,"password_key",auth.Fingerprint(k.PasswordKey()),"command_key",base64.RawURLEncoding.EncodeToString(k.CommandKey()))
 	if err := server.Serve(listener); !errors.Is(err,http.ErrServerClosed){logger.Error("кипер упал","error",err); return 1}
 	logger.Info("остановлен")
 
